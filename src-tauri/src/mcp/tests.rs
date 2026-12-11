@@ -12,7 +12,10 @@ use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::server::{self, Running};
+use super::{
+    auth,
+    server::{self, Running},
+};
 
 const SECRET: &str = "s3cr3t-value-DO-NOT-LEAK-42";
 
@@ -29,6 +32,11 @@ struct H {
 
 impl H {
     async fn new() -> Self {
+        Self::with_allowed(auth::AllowedHosts::default()).await
+    }
+
+    /// A harness whose gate also accepts `allowed`. Never reads the ambient environment.
+    async fn with_allowed(allowed: auth::AllowedHosts) -> Self {
         let tmp = TempDir::new().unwrap();
         let ud = UserData::open(tmp.path().join("userdata")).unwrap();
         let svc = AppService::new(Deps {
@@ -43,7 +51,7 @@ impl H {
             .unwrap();
         svc.collection_create("API").await.unwrap();
         let token = ud.mcp_token().unwrap();
-        let srv = server::serve(svc.agent_api("test"), token.clone(), &[0])
+        let srv = server::serve(svc.agent_api("test"), token.clone(), &[0], allowed)
             .await
             .unwrap();
         let port = srv.addr.port();
@@ -573,6 +581,56 @@ async fn gate_rejects_bad_callers() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn allowlisted_host_reaches_the_gate_from_a_container() {
+    let h = H::with_allowed(auth::AllowedHosts::parse("host.docker.internal").unwrap()).await;
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let container_host = format!("host.docker.internal:{}", h.port);
+
+    let res = h
+        .authed(&body)
+        .header("host", &container_host)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let v: Value = res.json().await.unwrap();
+    assert!(
+        v["result"]["tools"]
+            .as_array()
+            .is_some_and(|t| !t.is_empty())
+    );
+
+    let res = h
+        .authed(&body)
+        .header("host", format!("other.internal:{}", h.port))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        res.text().await.unwrap(),
+        "hopper only answers local, non-browser requests"
+    );
+
+    // An allowlisted authority still needs the token and still refuses a browser Origin.
+    let res = h
+        .post(&body)
+        .header("host", &container_host)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    let res = h
+        .authed(&body)
+        .header("host", &container_host)
+        .header("origin", "https://evil.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
 }
 
 #[test]
