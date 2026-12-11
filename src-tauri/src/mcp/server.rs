@@ -1,5 +1,5 @@
 //! Hand-rolled MCP over Streamable HTTP, copied from Spawner's pattern: one `POST /mcp`, JSON responses only,
-//! loopback only. The server holds an `AgentApi` and the bearer token, never `AppService` or `UserData`.
+//! bound to loopback. The server holds an `AgentApi` and the bearer token, never `AppService` or `UserData`.
 //!
 //! Disconnects: hyper drops the in-flight handler future when the client closes the connection, so an agent that
 //! hangs up stops waiting. A send already handed to the engine finishes or times out on its own; the user can
@@ -74,7 +74,12 @@ pub fn candidate_ports(saved: Option<u16>) -> Vec<u16> {
 }
 
 /// Binds the first free port in `ports` on 127.0.0.1 and serves until the returned handle is dropped.
-pub async fn serve(api: AgentApi, token: String, ports: &[u16]) -> Result<Running, String> {
+pub async fn serve(
+    api: AgentApi,
+    token: String,
+    ports: &[u16],
+    allowed: auth::AllowedHosts,
+) -> Result<Running, String> {
     let mut last = String::from("no port to try");
     let mut bound = None;
     for &port in ports {
@@ -104,6 +109,7 @@ pub async fn serve(api: AgentApi, token: String, ports: &[u16]) -> Result<Runnin
     let gate = Gate {
         token,
         port: addr.port(),
+        allowed,
     };
     let app = Router::new()
         .route("/mcp", post(rpc).get(not_allowed).delete(not_allowed))

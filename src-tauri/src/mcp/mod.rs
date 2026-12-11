@@ -40,7 +40,8 @@ pub fn start(app: AppHandle, state: std::sync::Arc<McpState>, svc: &AppService, 
         let started = async {
             let token = ud.mcp_token().map_err(|e| e.to_string())?;
             let ports = server::candidate_ports(ud.mcp_port());
-            server::serve(api, token, &ports).await
+            let allowed = auth::AllowedHosts::from_env()?;
+            server::serve(api, token, &ports, allowed).await
         }
         .await;
         match started {
