@@ -63,7 +63,7 @@ export function resolve(doc: RequestDoc, env: ResolvedEnv | undefined, overrides
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-function sample(doc: RequestDoc, url: string): { status: number; statusText: string; kind: RunResult["kind"]; body: string; type: string } {
+export function sample(doc: RequestDoc, url: string): { status: number; statusText: string; kind: RunResult["kind"]; body: string; type: string } {
   const path = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
   if (path.includes("missing")) {
     return { status: 404, statusText: "Not Found", kind: "json", type: "application/json", body: JSON.stringify({ type: "https://httpstatuses.io/404", title: "Not Found", status: 404, detail: `No route for ${path}` }, null, 2) };

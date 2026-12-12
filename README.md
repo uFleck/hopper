@@ -1,10 +1,14 @@
 # Hopper
 
-A Postman-like companion for internal HTTP APIs, built with Tauri 2 + React. Hopper has no main window: it lives in a small panel docked to a screen edge and in the tray. The AI maintains the request collections through an MCP server; you browse, configure environments and send.
+Hopper is a desktop HTTP client built with Tauri 2 and React. Open a workspace to browse saved requests. Press **Ctrl+K** to search names, routes and notes. Select a request to preview its latest response, then double-click or press **Enter** to edit. Drag the divider to resize the panes. The clock menu contains Recent and History.
 
-Status: phase 1 (MVP) is implemented and tested: panel, search over OpenAPI specs, request editor and response viewer, environments with keyring secrets, the engine, the MCP server with per-request agent access (Ask / Auto / Blocked) and in-panel approvals. Not yet verified on a real desktop: the panel's Windows behaviours, tray, hotkey and focus handoff (manual checklist in `docs/spikes.md`). The plan is in `docs/PLAN.md`.
+While you work in another window, a temporary edge widget groups agent sends and newly saved requests. Hover to keep it visible or click to open the latest item. Approvals appear in the main window. Closing the window keeps Hopper and its MCP server running in the tray. Use **Ctrl+Alt+H** to toggle the window or choose **Quit** in the tray to exit.
 
-MCP: Hopper serves Streamable HTTP on `127.0.0.1` (port from 38517) with a per-install bearer token; the Agent sheet installs Hopper into each installed agent (Claude Code, OpenCode) with that agent's own CLI, and shows the exact command and JSON for any other client. An operator can allow extra authorities for containers via the comma-separated `HOPPER_MCP_ALLOWED_HOSTS` variable (`host` or `host:port`), which still requires the bearer token and still refuses browser origins.
+Use **Agent access → Grants** to search saved requests and see why a grant is paused. Auto is remembered separately for each environment. Even “any edit” stays bound to the same allowed host and inherited settings. Revoking or blocking a request clears its Auto grants across environments. Local loopback sends keep their automatic access. Inline sends do not inherit saved request grants.
+
+Agents should start with a short keyword in `hopper_list_requests` and a limit of 3. The search includes notes. Reuse the matching request ID and pass one-off changes as overrides. When saving a new request, include notes about the problem it solves.
+
+Hopper serves Streamable HTTP on `127.0.0.1` (port from 38517) with a per-install bearer token; the Agent sheet installs Hopper into each installed agent (Claude Code, OpenCode) with that agent's own CLI, and shows the exact command and JSON for any other client. An operator can allow extra authorities for containers via the comma-separated `HOPPER_MCP_ALLOWED_HOSTS` variable (`host` or `host:port`), which still requires the bearer token and still refuses browser origins.
 
 ## Development
 

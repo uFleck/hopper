@@ -110,9 +110,6 @@ button.cv-cell.is-none { cursor: pointer; }
 .ev-stage { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-default); border-radius: 12px; background: var(--bg-surface); }
 .ev-stage.is-active { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .ev-open { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
-.ev-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--text-tertiary); }
-.ev-dot.is-ok { background: var(--ok); }
-.ev-dot.is-warn { background: var(--warn); }
 .ev-main { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .ev-main b { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .ev-note { margin: 4px 0 0; }

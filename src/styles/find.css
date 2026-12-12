@@ -39,43 +39,6 @@
 .find-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 .find-status { margin: 0 0 6px; color: var(--text-tertiary); font-size: 13px; }
 .find-status.is-err { color: var(--err); }
-.find .pinned-title { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--text-secondary); }
-
-/* pinned: one-line chips in a single row; each bulb shows the last result */
-
-.pinned { display: flex; flex-direction: column; gap: 6px; }
-.lamps { display: flex; gap: 8px; margin: 0 calc(-1 * var(--pad)); padding: 2px var(--pad) 4px; overflow-x: auto; scrollbar-width: none; }
-.lamps::-webkit-scrollbar { display: none; }
-.lamp {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 240px;
-  height: 32px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  cursor: pointer;
-  transition: transform .3s var(--spring), background .2s, box-shadow .3s;
-}
-.lamp:hover { transform: translateY(-2px); background: var(--bg-surface); box-shadow: 0 8px 20px rgba(20, 30, 60, .14), 0 0 0 1px var(--border-default); }
-.lamp:active { transform: scale(.97); }
-.lamp:focus-visible { outline: none; box-shadow: var(--ring); }
-.lamp-m { flex: none; font: 600 12px var(--font-mono); color: var(--c); }
-.lamp-name { min-width: 0; overflow: hidden; font-weight: 600; font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
-.lamp-bulb { --c: var(--border-strong); flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
-.lamp-bulb.is-2xx { --c: var(--s2); }
-.lamp-bulb.is-3xx { --c: var(--s3); }
-.lamp-bulb.is-4xx { --c: var(--s4); }
-.lamp-bulb.is-5xx { --c: var(--s5); }
-.lamp-bulb.is-2xx, .lamp-bulb.is-3xx, .lamp-bulb.is-4xx, .lamp-bulb.is-5xx { box-shadow: 0 0 10px var(--c); }
-
-/* home tabs: Recent / All saved */
-
-.find-tabs { display: flex; flex: none; align-items: center; gap: 8px; }
 .find-collapse { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding: 4px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--text-tertiary); font-size: 13.5px; cursor: pointer; }
 .find-collapse:hover { background: var(--hover-tint); color: var(--text-primary); }
 .find-collapse:focus-visible { outline: none; box-shadow: var(--ring); }
@@ -131,8 +94,7 @@
 /* search filters */
 
 .facets { display: flex; flex-direction: column; gap: 6px; }
-.facet-row { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.facet-row::-webkit-scrollbar { display: none; }
+.facet-row { display: flex; gap: 4px; min-width: 0; overflow-x: auto; }
 .facet-row--wrap { flex-wrap: wrap; overflow-x: visible; }
 .facet {
   --c: var(--text-secondary);
@@ -205,7 +167,8 @@
 
 .firstrun { display: flex; flex: 1; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; }
 .firstrun-hero { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
-.firstrun-title { margin: 0; font-size: 18px; font-weight: 600; }
+.firstrun-title { margin: 0; font: 600 32px/1.2 var(--font-pixel); }
+.firstrun-hero .prism-scene { height: clamp(154px, 27vh, 270px); margin-bottom: 14px; border-radius: var(--r-lg); --prism-pane: var(--bg-surface); }
 .firstrun-sub { margin: 0; color: var(--text-secondary); }
 .firstrun-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .firstrun-form, .import-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 14px; background: var(--bg-elevated); }
@@ -235,9 +198,6 @@
 .step-name { flex: 1; min-width: 0; font-weight: 700; }
 .step-sub { margin: 0; color: var(--text-secondary); font-size: 13.5px; }
 
-.col-notice { display: flex; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--bg-elevated); color: var(--text-secondary); font-size: 13px; }
-.col-notice > .ph { flex: none; margin-top: 1px; font-size: 14px; }
-.col-notice.is-warn > .ph { color: var(--warn); }
 
 .col-nameform { display: flex; align-items: flex-end; gap: 6px; margin: 0 0 12px; padding: 10px; border-radius: 14px; background: var(--bg-elevated); }
 .col-nameform .ui-field { flex: 1; }
@@ -290,6 +250,3 @@
 .col-bulk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .col-bulk-label { color: var(--text-secondary); font-size: 13px; font-weight: 600; }
 .col-bulk-note { display: flex; gap: 6px; margin: 0; color: var(--text-secondary); font-size: 13px; }
-
-.firstrun-wm { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; font: 600 40px/1 var(--font-pixel); letter-spacing: 0.01em; }
-.firstrun-title { font-size: 16px; }

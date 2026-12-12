@@ -116,15 +116,18 @@ export function seedRequests(): RequestDto[] {
   return [
     dto(doc("01HX0000000000000000000001", "List users", "GET", "{{baseUrl}}/api/users", {
       query: [kv("page", "1"), kv("pageSize", "25"), kv("search", "", false)],
+      notes: "Find an account by name or email.",
       source: src("UserAdmin_List"),
     }), [], { agentAccess: "auto" }),
     dto(doc("01HX0000000000000000000002", "Get user", "GET", "{{baseUrl}}/api/users/{id}", {
       pathParams: { id: "{{userId}}" },
+      notes: "Check a profile and its current permissions.",
       source: src("UserAdmin_Get"),
     }), ["users"], { agentAccess: "auto" }),
     dto(doc("01HX0000000000000000000003", "Create invite", "POST", "{{baseUrl}}/api/invites", {
       headers: [kv("Content-Type", "application/json")],
       body: { type: "json", content: '{\n  "email": "new.hire@umbler.com",\n  "role": "Member"\n}' },
+      notes: "Invite a teammate to the workspace.",
       source: src("UserInvites_Create"),
     }), ["users", "invites"], { agentAccess: "blocked" }),
     dto(doc("01HX0000000000000000000004", "Reset password", "POST", "{{baseUrl}}/api/users/{id}/password-reset", {
@@ -133,6 +136,7 @@ export function seedRequests(): RequestDto[] {
       source: src("UserAdmin_ResetPassword"),
     }), ["users", "admin"], { agentAccess: "ask", grantSuspended: true }),
     dto(doc("01HX0000000000000000000005", "Export users (old)", "GET", "{{baseUrl}}/api/legacy/users/export", {
+      notes: "Download the original CSV export.",
       source: src("Legacy_RemovedExport", true),
     }), [], { agentAccess: "ask" }),
     dto(doc("01HX0000000000000000000006", "Slow report", "GET", "{{baseUrl}}/api/reports/slow", {
@@ -229,7 +233,7 @@ export const settings: Settings = {
   dockSide: "right",
   widthPreset: 860,
   theme: "dark",
-  alwaysShowTab: true,
+  alwaysShowTab: false,
   showMascot: true,
   startWithWindows: true,
 };

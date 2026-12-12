@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { CookieDto, RunResult } from "../../ipc";
-import { Button, Chip, Icon, IconButton, Select, Spinner, Tabs, confirm } from "../../ui";
+import { Button, Chip, Icon, IconButton, Select, Tabs, confirm } from "../../ui";
 import { cancel, openHistoryRun, toast, useStore, type RunState } from "../../store";
+import { ResponseArt } from "../../components/ResponseArt";
+import { PrismScene } from "../../components/PrismScene";
 import { BodyView } from "./BodyView";
 import type { CodeViewHandle } from "./CodeView";
 import { clearCookies, listCookies } from "./cookies";
@@ -93,27 +95,31 @@ function Result({ run, requestId, maximized, onMaximize }: { run: RunResult; req
   return (
     <>
       <div className="rv-summary">
-        <div className="rv-bigst" style={{ "--c": statusColor(run.status) } as CSSProperties}>
-          <b>{run.status}</b>
-          <span>{run.statusText}</span>
+        <ResponseArt status={run.status} />
+        <div className="response-details">
+          <div className="rv-bigst" style={{ "--c": statusColor(run.status) } as CSSProperties}>
+            <b>{run.status}</b>
+            <span>{run.statusText}</span>
+          </div>
+          <p className="rv-rmeta" data-tip={`Waiting ${formatMs(run.timing.ttfbMs)}, download ${formatMs(run.timing.downloadMs)}`}>
+            {formatMs(run.timing.totalMs)} · {sizeLabel(run.decodedBytes, run.transferredBytes)}
+          </p>
         </div>
-        <p className="rv-rmeta" data-tip={`Waiting ${formatMs(run.timing.ttfbMs)}, download ${formatMs(run.timing.downloadMs)}`}>
-          {formatMs(run.timing.totalMs)} <em>= {Math.max(1, Math.round(run.timing.totalMs / 50))} tick{run.timing.totalMs >= 75 ? "s" : ""}</em> · {sizeLabel(run.decodedBytes, run.transferredBytes)} <em>{Math.max(1, Math.ceil(run.decodedBytes / 64))} stack{run.decodedBytes > 64 ? "s" : ""}</em>
-        </p>
         {run.insecureTls && <Chip tone="err" tip="This response came over a connection that did not verify the certificate">TLS verification off</Chip>}
         {run.redirects.length > 0 && <button type="button" className="rv-linkchip" onClick={() => setTab("timeline")}>{run.redirects.length} redirect{run.redirects.length === 1 ? "" : "s"}</button>}
-        <span className="rv-grow" />
-        {history && history.length > 0 && requestId && (
-          <Select aria-label="Run history" className="rv-hist" value={history.some((h) => h.id === run.historyId) ? run.historyId : ""} onChange={(e) => e.target.value && void openHistoryRun(requestId, e.target.value)}>
-            {!history.some((h) => h.id === run.historyId) && <option value="">This run</option>}
-            {history.map((h) => (
-              <option key={h.id} value={h.id}>{`${h.status} · ${formatMs(h.totalMs)} · ${timeAgo(h.sentAt)} · ${h.env}`}</option>
-            ))}
-          </Select>
-        )}
-        <IconButton icon="magnifying-glass" label="Search in body (Ctrl+F)" size="sm" disabled={tab !== "body"} onClick={() => code.current?.search()} />
-        <IconButton icon="copy" label="Copy body" size="sm" onClick={() => void copyBody()} />
-        <IconButton icon={maximized ? "arrows-in" : "arrows-out"} label={maximized ? "Restore" : "Maximize response"} size="sm" active={maximized} onClick={onMaximize} />
+        <div className="response-tools">
+          {history && history.length > 0 && requestId && (
+            <Select aria-label="Run history" className="rv-hist" value={history.some((h) => h.id === run.historyId) ? run.historyId : ""} onChange={(e) => e.target.value && void openHistoryRun(requestId, e.target.value)}>
+              {!history.some((h) => h.id === run.historyId) && <option value="">This run</option>}
+              {history.map((h) => (
+                <option key={h.id} value={h.id}>{`${h.status} · ${formatMs(h.totalMs)} · ${timeAgo(h.sentAt)} · ${h.env}`}</option>
+              ))}
+            </Select>
+          )}
+          <IconButton icon="magnifying-glass" label="Search in body (Ctrl+F)" size="sm" disabled={tab !== "body"} onClick={() => code.current?.search()} />
+          <IconButton icon="copy" label="Copy body" size="sm" onClick={() => void copyBody()} />
+          <IconButton icon={maximized ? "arrows-in" : "arrows-out"} label={maximized ? "Restore" : "Maximize response"} size="sm" active={maximized} onClick={onMaximize} />
+        </div>
       </div>
       {run.truncated && <p className="rv-hint is-warn" role="status"><Icon name="scissors" /> The body was cut at the size limit; what you see is the start of it.</p>}
       {run.bodyFile && (
@@ -147,6 +153,7 @@ export interface ResponsePaneProps {
 }
 
 export function ResponsePane({ run, requestId, onRetry }: ResponsePaneProps) {
+  const scene = useStore((s) => s.settings?.showMascot ?? true);
   const [maximized, setMaximized] = useState(false);
   const inFlight = run && (run.phase === "preparing" || run.phase === "sending" || run.phase === "receiving");
   return (
@@ -161,16 +168,16 @@ export function ResponsePane({ run, requestId, onRetry }: ResponsePaneProps) {
         }
       }}
     >
-      {!run && <div className="rv-empty"><Icon name="paper-plane-tilt" /><b>No response yet</b><span>Send the request and the wire lights up. <kbd className="ui-kbd">Ctrl</kbd> <kbd className="ui-kbd">Enter</kbd></span></div>}
+      {!run && <div className="rv-empty">{scene && <PrismScene />}<b>No response yet</b><span>Send with <kbd className="ui-kbd">Ctrl</kbd> <kbd className="ui-kbd">Enter</kbd></span></div>}
       {inFlight && (
         <div className="rv-flight" role="status">
-          <Spinner size={18} />
+          <ResponseArt status="sending" />
           <div><strong>{PHASE[run.phase as keyof typeof PHASE]}</strong><div className="rv-hint"><Elapsed since={run.startedAt} /></div></div>
           <Button icon="x" onClick={() => void cancel(run.runId)}>Cancel</Button>
         </div>
       )}
-      {run?.phase === "cancelled" && <p className="rv-empty"><Icon name="prohibit" /> Cancelled. Nothing was kept.</p>}
-      {run?.phase === "failed" && run.error && <ErrorPanel error={run.error} onRetry={onRetry} />}
+      {run?.phase === "cancelled" && <div className="rv-empty"><ResponseArt status={-1} />Cancelled. Nothing was kept.</div>}
+      {run?.phase === "failed" && run.error && <div className="rv-failure"><ResponseArt status={0} /><ErrorPanel error={run.error} onRetry={onRetry} /></div>}
       {run?.phase === "done" && run.result && <Result run={run.result} requestId={requestId} maximized={maximized} onMaximize={() => setMaximized((m) => !m)} />}
     </section>
   );

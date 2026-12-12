@@ -40,7 +40,6 @@ const { getState, setState } = store;
 
 export const SEARCH_DEBOUNCE_MS = 120;
 export const ACTIVITY_CAP = 200;
-export const NOTICE_CAP = 20;
 
 /** Runs a command and shows an in-app error toast if it fails; returns `undefined` on failure. */
 async function guarded<T>(work: () => Promise<T>): Promise<T | undefined> {
@@ -86,9 +85,30 @@ export const clearCollectionFocus = () => setState({ collectionFocus: null });
 
 // -------------------------------------------------------------------------------------- workspace
 
+// MCP can change the active workspace while a request is being edited.
+// Keep unsaved work in memory and restore it only in its own workspace.
+const pendingDrafts = new Map<string, DraftState>();
+
 export async function loadWorkspace() {
   const [workspace, recentWorkspaces] = await Promise.all([invoke("workspace_current"), invoke("workspace_recent")]);
-  setState({ workspace, recentWorkspaces });
+  const previous = getState();
+  if (previous.workspace?.path !== workspace?.path) {
+    if (previous.draft?.dirty && previous.workspace) {
+      pendingDrafts.set(previous.workspace.path, { ...previous.draft, saving: false, runId: null });
+    }
+    const draft = workspace ? pendingDrafts.get(workspace.path) ?? null : null;
+    if (workspace) pendingDrafts.delete(workspace.path);
+    searchTimer.cancel();
+    searchTicket.invalidate();
+    setState({
+      workspace, recentWorkspaces, draft, route: draft ? "request" : "find", sheet: null,
+      runs: {}, history: {}, historyAll: [], search: initialSearch, tree: null, recent: [],
+      environments: [], scopeVars: {}, collectionAuth: {}, addingVariable: null, collectionFocus: null, envFocus: null,
+    });
+    if (draft) void reconcileDraftWithDisk();
+  } else {
+    setState({ workspace, recentWorkspaces });
+  }
   if (workspace) await Promise.all([refreshTree(), refreshRecent(), refreshHistory(), refreshEnvironments()]);
   else setState({ tree: null, recent: [], historyAll: [], environments: [] });
 }
@@ -96,7 +116,6 @@ export async function loadWorkspace() {
 export async function openWorkspace(path: string) {
   const ws = await guarded(() => invoke("workspace_open", { path }));
   if (!ws) return;
-  setState({ draft: null, route: "find", runs: {}, history: {}, search: initialSearch });
   await loadWorkspace();
 }
 
@@ -113,12 +132,18 @@ export async function pickAndOpenWorkspace() {
 
 export async function closeWorkspace() {
   await guarded(() => invoke("workspace_close"));
-  setState({ ...pick(initialState(), ["draft", "route", "runs", "history", "search", "tree", "recent", "historyAll", "environments", "workspace"]), sheet: null });
-  setState({ recentWorkspaces: await invoke("workspace_recent") });
+  await loadWorkspace();
 }
 
-function pick<T extends object, K extends keyof T>(o: T, keys: K[]): Pick<T, K> {
-  return Object.fromEntries(keys.map((k) => [k, o[k]])) as Pick<T, K>;
+async function workspaceChanged() {
+  const ws = await invoke("workspace_current");
+  const current = getState().workspace;
+  if (ws?.path !== current?.path || ws?.name !== current?.name) {
+    await loadWorkspace();
+    return;
+  }
+  if (!ws) return;
+  await Promise.all([refreshTree(), refreshRecent(), refreshHistory(), refreshEnvironments(), refreshScopeVars(), reconcileDraftWithDisk()]);
 }
 
 export async function refreshTree() {
@@ -530,7 +555,7 @@ const searchTicket = latestWins();
 const searchTimer = debounced(() => void runSearch(), SEARCH_DEBOUNCE_MS);
 
 /** Updates the search inputs now and queries the backend after a short pause; only the newest answer is kept. */
-export function search(patch: Partial<Pick<ReturnType<typeof getState>["search"], "query" | "tag" | "method">>) {
+export function search(patch: Partial<Pick<ReturnType<typeof getState>["search"], "query" | "tag" | "method" | "collection">>) {
   setState((s) => ({ search: { ...s.search, ...patch } }));
   const { query, tag, method } = getState().search;
   if (!query.trim() && !tag && !method) {
@@ -553,10 +578,10 @@ export function clearSearch() {
 /** Runs the search immediately (also what the debounce calls). */
 export async function runSearch() {
   searchTimer.cancel();
-  const { query, tag, method } = getState().search;
+  const { query, tag, method, collection } = getState().search;
   const ticket = searchTicket.begin();
   try {
-    const result = await invoke("search_routes", { query, tag: tag ?? undefined, method: method ?? undefined, limit: 50 });
+    const result = await invoke("search_routes", { query, collection, tag: tag ?? undefined, method: method ?? undefined, limit: 50 });
     if (ticket.current()) setState((s) => ({ search: { ...s.search, loading: false, result, error: null } }));
   } catch (e) {
     if (ticket.current()) setState((s) => ({ search: { ...s.search, loading: false, error: toHopperError(e) } }));
@@ -595,9 +620,21 @@ export async function updateSettings(patch: Partial<Settings>) {
 
 // -------------------------------------------------------------------------- events and first load
 
-/** The user looked at the floating Hopper's notices (opened the panel or clicked one). */
-export function markNoticesSeen() {
-  if (getState().notices.some((n) => !n.seen)) setState((s) => ({ notices: s.notices.map((n) => (n.seen ? n : { ...n, seen: true })) }));
+/** An edge click may arrive while the desktop has a half-written draft. */
+export async function openNotice({ historyId, requestId }: { historyId?: string | null; requestId?: string | null }) {
+  const current = getState().draft;
+  if (current?.dirty && !(await confirm({
+    title: "Discard unsaved changes?", message: "Opening this request will replace the current draft.",
+    confirmLabel: "Discard", tone: "danger",
+  }))) return;
+  if (historyId) {
+    await refreshHistory();
+    const row = getState().historyAll.find((h) => h.id === historyId);
+    if (row) await openRun(row);
+    else toast("This response is no longer in history.", "info");
+  } else if (requestId) {
+    await openRequest(requestId);
+  }
 }
 
 /** Re-reads the open request after a disk change: a clean draft reloads, a dirty one gets the banner. */
@@ -619,29 +656,24 @@ let disposeEvents: (() => void) | null = null;
 export function initStore(): () => void {
   disposeEvents?.();
   const offs = [
-    listen("workspace://changed", () => {
-      void refreshTree();
-      void refreshRecent();
-      void refreshHistory();
-      void refreshEnvironments();
-      void refreshScopeVars();
-      void reconcileDraftWithDisk();
-    }),
+    listen("workspace://changed", () => void guarded(workspaceChanged)),
     listen("run://progress", ({ runId, phase }) =>
       setState((s) => (s.runs[runId] ? { runs: { ...s.runs, [runId]: runProgress(s.runs[runId], phase) } } : {})),
     ),
     listen("secrets://status", () => void refreshEnvironments()),
+    listen("agent://sent", () => {
+      void refreshHistory();
+      void refreshRecent();
+    }),
+    listen("panel://open-notice", (notice) => void openNotice(notice)),
     listen("agent://activity", (entry) => {
       setState((s) => ({ activity: s.activity.some((a) => a.id === entry.id) ? s.activity : [entry, ...s.activity].slice(0, ACTIVITY_CAP) }));
       void refreshMcp();
     }),
     listen("agent://endpoints-added", (added) => {
-      setState((s) => ({
-        notices: [{ ...added, id: `notice-${Date.now()}-${s.notices.length}`, at: new Date().toISOString(), seen: false }, ...s.notices].slice(0, NOTICE_CAP),
-      }));
-      // The open panel has no bubble: the same news arrives as a toast that opens the request.
+      if (typeof document !== "undefined" && !document.hasFocus()) return;
       const requestId = added.requestId;
-      toast(`${added.client} added ${added.label}`, "info", requestId ? { undo: { label: "Open", run: () => void openRequest(requestId) } } : {});
+      toast(`${added.client} added ${added.label}`, "info", requestId ? { undo: { label: "Open", run: () => void openNotice({ requestId }) } } : {});
     }),
     listen("agent://approval-request", (a) =>
       setState((s) => ({ approvals: s.approvals.some((x) => x.id === a.id) ? s.approvals : [...s.approvals, a] })),
@@ -651,7 +683,7 @@ export function initStore(): () => void {
       setState((s) => ({ workspaceDeletes: s.workspaceDeletes.some((x) => x.id === d.id) ? s.workspaceDeletes : [...s.workspaceDeletes, d] })),
     ),
     listen("agent://workspace-delete-resolved", ({ id }) => setState((s) => ({ workspaceDeletes: s.workspaceDeletes.filter((d) => d.id !== id) }))),
-    listen("panel://show-request", ({ id }) => void openRequest(id)),
+    listen("panel://show-request", ({ id }) => void openNotice({ requestId: id })),
     listen("panel://open-sheet", ({ sheet }) => openSheet(sheet)),
     listen("mcp://status", (mcp) => setState({ mcp })),
     listen("update://check", () => void checkForUpdates()),
@@ -693,5 +725,6 @@ export function resetStore() {
   disposeEvents?.();
   searchTimer.cancel();
   searchTicket.invalidate();
+  pendingDrafts.clear();
   store.replaceState(initialState());
 }

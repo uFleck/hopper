@@ -35,7 +35,7 @@ function HotkeyField({ settings }: { settings: Settings }) {
   }, [recording]);
 
   return (
-    <Field label="Summon hotkey" hint={recording ? (hint ?? "Press the combination you want. Esc cancels.") : "Opens the panel from anywhere. The tray icon always works."} error={failure ? `Could not register this hotkey: ${failure}` : null}>
+    <Field label="Summon hotkey" hint={recording ? (hint ?? "Press the combination you want. Esc cancels.") : "Show or hide Hopper from anywhere. The tray icon always works."} error={failure ? `Could not register this hotkey: ${failure}` : null}>
       {() => (
         <div className="st-hotkey">
           <span className="st-keys" aria-label={`Current hotkey ${settings.hotkey}`}>
@@ -60,13 +60,13 @@ export default function SettingsSheet() {
     <Sheet open title="Settings" onClose={closeSheet}>
       {!settings ? <p className="sh-empty">Loading settings…</p> : (
         <div className="st">
-          <Section title="Panel">
+          <Section title="Desktop">
             <HotkeyField settings={settings} />
             <Field label="Theme">
               {() => <Segmented ariaLabel="Theme" value={settings.theme} options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System" }]} onChange={(theme) => void updateSettings({ theme })} />}
             </Field>
-            <Switch checked={settings.alwaysShowTab} onChange={(alwaysShowTab) => void updateSettings({ alwaysShowTab })} label="Always show the edge handle" hint="Keep Hopper on the screen edge when the panel is closed. Drag it to the other edge; click it to open the panel." />
-            <Switch checked={settings.showMascot ?? true} onChange={(showMascot) => void updateSettings({ showMascot })} label="Show mascot" />
+            <Switch checked={settings.alwaysShowTab} onChange={(alwaysShowTab) => void updateSettings({ alwaysShowTab })} label="Always show the edge handle" hint="Keep a handle on screen when Hopper is in the background. Drag it to either edge or click to open Hopper." />
+            <Switch checked={settings.showMascot ?? true} onChange={(showMascot) => void updateSettings({ showMascot })} label="Show Hopper illustrations" />
             <Switch checked={settings.startWithWindows === true} disabled={settings.startWithWindows === null} onChange={(startWithWindows) => void updateSettings({ startWithWindows })} label="Start with Windows" hint={settings.startWithWindows === null ? "Not available on this system." : undefined} />
           </Section>
 

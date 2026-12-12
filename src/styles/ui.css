@@ -1,9 +1,9 @@
 /* Shared UI kit (src/ui). Plain CSS on the tokens. Everything here is built to fit 430 px without sideways scrolling. */
 
 /* tones: a chip, badge or text sets `--c` and the rest follows */
-.tone-get { --c: var(--s3); }
-.tone-post { --c: var(--s2); }
-.tone-put { --c: var(--s4); }
+.tone-get { --c: var(--s2); }
+.tone-post { --c: var(--s4); }
+.tone-put { --c: var(--s3); }
 .tone-patch { --c: var(--i4); }
 .tone-delete { --c: var(--err); }
 .tone-muted, .tone-neutral { --c: var(--text-secondary); }
@@ -13,7 +13,7 @@
 .tone-accent { --c: var(--accent-text); }
 .env-local { --c: var(--ok); }
 .env-dev { --c: var(--i1); }
-.env-staging { --c: var(--warn); }
+.env-rc { --c: var(--warn); }
 .env-production { --c: var(--err); }
 .env-other { --c: var(--text-secondary); }
 
@@ -161,8 +161,6 @@
   box-shadow: var(--shadow-pop);
   font: 14px/1.35 var(--font-ui);
   color: var(--text-primary);
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
   animation: ui-pop var(--fast) var(--ease);
 }
 
@@ -183,8 +181,7 @@
 .ui-seg-item:hover:not(:disabled):not(.is-on) { background: var(--hover-tint); color: var(--text-primary); }
 .ui-seg-item:disabled { opacity: 0.5; cursor: default; }
 
-.ui-tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; border-bottom: 1px solid var(--border-default); scrollbar-width: none; }
-.ui-tabs::-webkit-scrollbar { display: none; }
+.ui-tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; border-bottom: 1px solid var(--border-default); }
 .ui-tab { display: inline-flex; flex: none; align-items: center; gap: 6px; height: var(--ctl); padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-secondary); cursor: pointer; }
 .ui-tab { border-radius: 8px 8px 0 0; transition: color var(--fast) var(--ease), background var(--fast) var(--ease); }
 .ui-tab:hover:not(:disabled) { background: var(--hover-tint); color: var(--text-primary); }

@@ -21,6 +21,11 @@ pub enum Event {
         application: String,
     },
     AgentActivity(ActivityEntry),
+    AgentSent {
+        history_id: String,
+        name: String,
+        status: u16,
+    },
     EndpointsAdded(EndpointsAdded),
     ApprovalRequest(ApprovalRequest),
     ApprovalResolved {
@@ -43,6 +48,7 @@ impl Event {
             Event::WorkspaceChanged => "workspace://changed",
             Event::RunProgress { .. } => "run://progress",
             Event::SecretsStatus { .. } => "secrets://status",
+            Event::AgentSent { .. } => "agent://sent",
             Event::AgentActivity(_) => "agent://activity",
             Event::EndpointsAdded(_) => "agent://endpoints-added",
             Event::ApprovalRequest(_) => "agent://approval-request",
@@ -62,6 +68,13 @@ impl Event {
             Event::RunProgress { run_id, phase } => json!({ "runId": run_id, "phase": phase }),
             Event::SecretsStatus { stage, application } => {
                 json!({ "stage": stage, "application": application })
+            }
+            Event::AgentSent {
+                history_id,
+                name,
+                status,
+            } => {
+                json!({ "historyId": history_id, "name": name, "status": status })
             }
             Event::AgentActivity(a) => ser(a),
             Event::EndpointsAdded(a) => ser(a),

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "icons": "node src-tauri/icons/source/generate.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",

@@ -150,7 +150,7 @@ impl Default for Settings {
             width_preset: DEFAULT_WIDTH,
             width_upgraded: true,
             theme: Theme::Dark,
-            always_show_tab: true,
+            always_show_tab: false,
             show_mascot: true,
             start_with_windows: None,
         }

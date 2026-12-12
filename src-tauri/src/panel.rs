@@ -1,26 +1,32 @@
-//! The companion panel window: built in Rust at startup (there is no main window), shown without activation.
-//! It is stuck to the left or right edge of the screen (Circuit): a handle on the edge, a pill at the top corner, or
-//! the full panel 16 px in from the edge. Dragging it lets go of the edge only until the button is released, then
-//! it snaps to the nearest one. *When* it is shown or focused is decided by `hopper_core::panel::PanelState`; this
-//! module only executes the outcome with thin Win32 calls (ported from Spawner's `companion.rs`).
-
+//! The desktop owns the editor. The non-activating edge window only receives
+//! a short summary and never moves or resizes the desktop window.
+use hopper_core::panel::{Event, Focus, Mode, PanelState};
+use hopper_core::userdata::Theme;
+use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,
     sync::{
         Mutex,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
 };
-
-use hopper_core::panel::{Event, Focus, Mode, Outcome, PanelState};
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub const LABEL: &str = "panel";
 
-/// Logical sizes per mode. The open panel's width is the `widthPreset` setting (430, 640 or 860); this is the default until it is read.
-const WIDTH: u32 = hopper_core::userdata::DEFAULT_WIDTH;
+pub const EDGE: &str = "edge";
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notice {
+    title: String,
+    detail: String,
+    request_id: Option<String>,
+    history_id: Option<String>,
+    count: usize,
+    serial: u64,
+}
+
 /// The expanded edge handle and its resting grip, in logical pixels.
 const TAB: (f64, f64) = (52.0, 64.0);
 #[cfg(windows)]
@@ -28,12 +34,9 @@ const GRIP: (f64, f64) = (12.0, 52.0);
 /// Gap between the pill or the open panel and the screen edge.
 const MARGIN: f64 = 16.0;
 /// The notice pill at the top corner. Narrow on purpose: the transparent rest of the window still takes clicks.
-const COMPACT: (f64, f64) = (360.0, 52.0);
+const COMPACT: (f64, f64) = (372.0, 70.0);
 /// How far a press has to move to count as a drag and not a click, in physical pixels.
 const DRAG_SLOP: i32 = 4;
-/// How long the open panel animates out before the window shrinks to the handle. Matches `panel-out` in panel.css.
-const COLLAPSE: Duration = Duration::from_millis(280);
-
 /// Which edge the panel is stuck to, and where the handle sits along it. Kept between runs.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 struct Dock {
@@ -44,33 +47,27 @@ struct Dock {
 
 pub struct Panel {
     state: Mutex<PanelState>,
+    theme: Mutex<Theme>,
     dock: Mutex<Dock>,
     dock_file: Option<PathBuf>,
-    /// Logical width of the open panel, from the `widthPreset` setting.
-    width: AtomicU32,
-    /// The native folder picker is open: losing focus to it must not hide the panel.
-    picker_open: AtomicBool,
-    /// The OS move loop is running: the window churns focus while it is dragged, and that is not the user leaving.
-    dragging: AtomicBool,
-    /// The mode last put on screen. `state` moves ahead of it while the panel animates out.
-    shown: Mutex<Mode>,
+    notice: Mutex<Option<Notice>>,
+    serial: std::sync::atomic::AtomicU64,
     /// A fullscreen app is in front on the panel's monitor: the window stays hidden whatever the mode.
     suppressed: AtomicBool,
 }
 
 impl Panel {
-    pub fn new(always_show_tab: bool, pinned: bool) -> Self {
+    pub fn new(always_show_tab: bool, theme: Theme) -> Self {
         Self {
-            state: Mutex::new(PanelState::new(always_show_tab, pinned)),
+            state: Mutex::new(PanelState::new(always_show_tab, false)),
+            theme: Mutex::new(theme),
             dock: Mutex::new(Dock {
                 right: true,
                 tab: 0.5,
             }),
             dock_file: None,
-            width: AtomicU32::new(WIDTH),
-            picker_open: AtomicBool::new(false),
-            dragging: AtomicBool::new(false),
-            shown: Mutex::new(Mode::Hidden),
+            notice: Mutex::new(None),
+            serial: std::sync::atomic::AtomicU64::new(0),
             suppressed: AtomicBool::new(false),
         }
     }
@@ -85,12 +82,6 @@ impl Panel {
             tab: 0.5,
         });
         self.dock_file = Some(file);
-        self
-    }
-
-    /// Sets the open panel's width (logical px) from the `widthPreset` setting.
-    pub fn with_width(self, width: u32) -> Self {
-        self.width.store(width, Ordering::Relaxed);
         self
     }
 
@@ -111,143 +102,102 @@ pub fn mode(app: &AppHandle) -> Mode {
         .map_or(Mode::Hidden, |p| p.state.lock().unwrap().mode())
 }
 
-/// Brackets the folder picker: while it is open the panel stays put, and afterwards it gets focus back.
-pub fn picker(app: &AppHandle, open: bool) {
-    let Some(panel) = app.try_state::<Panel>() else {
-        return;
-    };
-    panel.picker_open.store(open, Ordering::Relaxed);
-    if !open && mode(app) == Mode::Open {
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if let Some(window) = window(&handle) {
-                set_focus(&window, true);
-            }
-        });
-    }
-}
-
-/// Applies a saved `widthPreset` and, if the panel is open, resizes it now.
-pub fn set_width(app: &AppHandle, width: u32) {
-    let Some(panel) = app.try_state::<Panel>() else {
-        return;
-    };
-    panel.width.store(width, Ordering::Relaxed);
-    if mode(app) == Mode::Open {
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if let Some(window) = window(&handle) {
-                dock(&window, Mode::Open);
-            }
-        });
-    }
-}
-
-/// Feeds an event to the state machine and performs what it asks for, on the main thread.
-pub fn dispatch(app: &AppHandle, event: Event) {
-    let Some(panel) = app.try_state::<Panel>() else {
-        return;
-    };
-    if event == Event::FocusLost
-        && (panel.picker_open.load(Ordering::Relaxed) || panel.dragging.load(Ordering::Relaxed))
-    {
-        return;
-    }
-    // Moving the window makes the webview report lost focus while the window is still the foreground one.
-    if event == Event::FocusLost
-        && app
-            .get_webview_window(LABEL)
-            .is_some_and(|w| is_foreground(&w))
-    {
-        return;
-    }
-    let outcome = panel.state.lock().unwrap().step(event);
+pub fn notice(
+    app: &AppHandle,
+    title: &str,
+    detail: &str,
+    request_id: Option<String>,
+    history_id: Option<String>,
+) {
     let handle = app.clone();
-    let _ = app.run_on_main_thread(move || apply(&handle, outcome));
+    let (title, detail) = (title.to_owned(), detail.to_owned());
+    let _ = app.run_on_main_thread(move || {
+        let Some(panel) = handle.try_state::<Panel>() else {
+            return;
+        };
+        if mode(&handle) == Mode::Open {
+            return;
+        }
+        let mut current = panel.notice.lock().unwrap();
+        *current = Some(Notice {
+            title,
+            detail,
+            request_id,
+            history_id,
+            count: current.as_ref().map_or(1, |n| n.count + 1),
+            serial: panel.serial.fetch_add(1, Ordering::Relaxed) + 1,
+        });
+        drop(current);
+        dispatch(&handle, Event::Activity);
+    });
 }
 
-/// Hides the window while a fullscreen app is in front of it, then puts it back in whatever mode it is in by now.
-/// Runs on the main thread. The mode itself is left alone, so nothing the page shows is lost.
+pub fn dispatch(app: &AppHandle, event: Event) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(panel) = handle.try_state::<Panel>() else {
+            return;
+        };
+        let outcome = panel.state.lock().unwrap().step(event);
+        if outcome.mode != Mode::Compact || event == Event::Idle {
+            panel.notice.lock().unwrap().take();
+        }
+        if outcome.mode_changed || matches!(event, Event::Activity | Event::Idle) {
+            refresh_edge(&handle);
+        }
+        let Some(desktop) = handle.get_webview_window(LABEL) else {
+            return;
+        };
+        if outcome.focus == Focus::Take {
+            let _ = desktop.unminimize();
+            let _ = desktop.show();
+            let _ = desktop.set_focus();
+            let _ = desktop.emit_to(LABEL, "panel://summon", ());
+        } else if matches!(event, Event::ApprovalNeeded | Event::ShowRequest) {
+            // An agent can draw attention to the desktop without taking keyboard focus.
+            if !desktop.is_visible().unwrap_or(false) {
+                set_visible(&desktop, true);
+            }
+            let _ = desktop.request_user_attention(Some(tauri::UserAttentionType::Critical));
+        } else if outcome.mode != Mode::Open && matches!(event, Event::Dismiss | Event::Summon) {
+            let _ = desktop.hide();
+        }
+    });
+}
+
+pub fn set_theme(app: &AppHandle, theme: Theme) {
+    *app.state::<Panel>().theme.lock().unwrap() = theme;
+    if let Some(window) = app.get_webview_window(EDGE) {
+        emit_mode(app, &window, mode(app));
+    }
+}
+
 pub fn set_suppressed(app: &AppHandle, on: bool) {
     let Some(panel) = app.try_state::<Panel>() else {
         return;
     };
-    if panel.suppressed.swap(on, Ordering::Relaxed) == on {
+    if panel.suppressed.swap(on, Ordering::Relaxed) != on {
+        refresh_edge(app);
+    }
+}
+
+fn refresh_edge(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(EDGE) else {
         return;
+    };
+    let mode = mode(app);
+    let visible = matches!(mode, Mode::Tab | Mode::Compact)
+        && !app.state::<Panel>().suppressed.load(Ordering::Relaxed);
+    if visible {
+        dock(&window, mode);
     }
-    let Some(win) = window(app) else { return };
-    match (on, mode(app)) {
-        (true, _) => set_visible(&win, false),
-        (false, Mode::Hidden) => {}
-        (false, mode) => {
-            dock(&win, mode);
-            set_visible(&win, true);
-        }
-    }
+    emit_mode(app, &window, mode);
+    set_visible(&window, visible);
 }
 
-fn suppressed(app: &AppHandle) -> bool {
-    app.try_state::<Panel>()
-        .is_some_and(|p| p.suppressed.load(Ordering::Relaxed))
-}
-
-fn apply(app: &AppHandle, outcome: Outcome) {
-    let Some(win) = window(app) else { return };
-    // Summoned over a fullscreen app: the user asked for the panel, so it shows. The fullscreen app hides it again
-    // once it is back in front.
-    if outcome.focus == Focus::Take {
-        set_suppressed(app, false);
-    }
-    if outcome.mode_changed {
-        let was = app.try_state::<Panel>().map_or(Mode::Hidden, |p| {
-            std::mem::replace(&mut *p.shown.lock().unwrap(), outcome.mode)
-        });
-        if was == Mode::Open && outcome.mode != Mode::Open {
-            // The page plays its exit while the window is still full size; only then does the window shrink.
-            let _ = app.emit("panel://collapsing", ());
-            let handle = app.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(COLLAPSE);
-                let again = handle.clone();
-                let _ = handle.run_on_main_thread(move || {
-                    if let Some(win) = window(&again) {
-                        settle(&again, &win, mode(&again));
-                    }
-                });
-            });
-        } else {
-            settle(app, &win, outcome.mode);
-        }
-    }
-    match outcome.focus {
-        Focus::Take => set_focus(&win, true),
-        Focus::Release => set_focus(&win, false),
-        Focus::Unchanged => {}
-    }
-    if outcome.focus == Focus::Take {
-        let _ = app.emit("panel://summon", ());
-    }
-}
-
-/// Puts the window in its place for `mode` and tells the page.
-fn settle(app: &AppHandle, window: &WebviewWindow, mode: Mode) {
-    match mode {
-        Mode::Hidden => set_visible(window, false),
-        mode => {
-            dock(window, mode);
-            set_visible(window, !suppressed(app));
-        }
-    }
-    emit_mode(app, window, mode);
-}
-
-/// The panel window, built hidden the first time it is needed.
-fn window(app: &AppHandle) -> Option<WebviewWindow> {
-    if let Some(w) = app.get_webview_window(LABEL) {
-        return Some(w);
-    }
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
-        .title("Hopper")
+pub fn init(app: &AppHandle) -> tauri::Result<()> {
+    let edge = WebviewWindowBuilder::new(app, EDGE, WebviewUrl::App("index.html".into()))
+        .title("Hopper activity")
         .inner_size(TAB.0, TAB.1)
         .decorations(false)
         .transparent(true)
@@ -258,15 +208,31 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
         .focused(false)
         .focusable(false)
         .visible(false)
-        .build()
-        .ok()?;
-    hide_from_alt_tab(&window);
-    Some(window)
-}
+        .build()?;
+    hide_from_alt_tab(&edge);
 
-/// Builds the window at startup so the first summon is instant.
-pub fn init(app: &AppHandle) {
-    window(app);
+    let foreground = !std::env::args().any(|arg| arg == "--background");
+    let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
+        .title("Hopper")
+        .inner_size(1320., 860.)
+        .min_inner_size(720., 510.)
+        .resizable(true)
+        .focused(foreground)
+        .visible(foreground)
+        .center();
+    if let Some(monitor) = app.primary_monitor()? {
+        let area = monitor
+            .work_area()
+            .size
+            .to_logical::<f64>(monitor.scale_factor());
+        builder = builder.inner_size(
+            1320_f64.min(area.width * 0.94),
+            860_f64.min(area.height * 0.90),
+        );
+    }
+    builder.build()?;
+    refresh_edge(app);
+    Ok(())
 }
 
 type Area = tauri::PhysicalRect<i32, u32>;
@@ -279,14 +245,6 @@ fn current_dock(window: &WebviewWindow) -> Dock {
         },
         |p| *p.dock.lock().unwrap(),
     )
-}
-
-/// The open panel's logical width, from the `widthPreset` setting (`WIDTH` until it is read).
-fn current_width(window: &WebviewWindow) -> u32 {
-    window
-        .app_handle()
-        .try_state::<Panel>()
-        .map_or(WIDTH, |p| p.width.load(Ordering::Relaxed))
 }
 
 /// The work area of the monitor under `point` (physical pixels), else the window's own or the primary one.
@@ -310,8 +268,7 @@ fn work_area(window: &WebviewWindow, point: Option<(i32, i32)>) -> Option<(Area,
     Some((*monitor.work_area(), monitor.scale_factor()))
 }
 
-/// Places the window for `mode` against the docked edge: the handle flush with it, the pill and the panel
-/// `MARGIN` in from it (and the panel `MARGIN` from the top and bottom, as in Circuit).
+/// Keep the handle flush with the docked edge and inset the notice at the top corner.
 fn dock(window: &WebviewWindow, mode: Mode) {
     let Some((area, scale)) = work_area(window, None) else {
         return;
@@ -325,10 +282,7 @@ fn dock(window: &WebviewWindow, mode: Mode) {
     let (w, h) = match mode {
         Mode::Tab | Mode::Hidden => (phys(TAB.0), phys(TAB.1)),
         Mode::Compact => (phys(COMPACT.0), phys(COMPACT.1)),
-        Mode::Open => (
-            phys(f64::from(current_width(window))).min(area.size.width as i32 - margin * 2),
-            area.size.height as i32 - margin * 2,
-        ),
+        Mode::Open => return,
     };
     let inset = if handle { 0 } else { margin };
     let x = if edge.right {
@@ -386,7 +340,7 @@ pub fn panel_grip(app: AppHandle, expanded: bool) {
     let _ = app.run_on_main_thread(move || {
         // A late pointer event must not clip the open panel or the compact notice.
         if mode(&handle) == Mode::Tab
-            && let Some(window) = handle.get_webview_window(LABEL)
+            && let Some(window) = handle.get_webview_window(EDGE)
         {
             set_grip_region(&window, expanded);
         }
@@ -396,25 +350,35 @@ pub fn panel_grip(app: AppHandle, expanded: bool) {
 /// The mode and edge as the page needs them: `panel://mode` and the `panel_mode` command.
 #[derive(Clone, Serialize)]
 pub struct ModeInfo {
+    theme: Theme,
+    notice: Option<Notice>,
     mode: String,
     right: bool,
 }
 
 fn mode_info(window: &WebviewWindow, mode: Mode) -> ModeInfo {
     ModeInfo {
+        theme: *window.app_handle().state::<Panel>().theme.lock().unwrap(),
+        notice: window
+            .app_handle()
+            .state::<Panel>()
+            .notice
+            .lock()
+            .unwrap()
+            .clone(),
         mode: format!("{mode:?}").to_lowercase(),
         right: current_dock(window).right,
     }
 }
 
 fn emit_mode(app: &AppHandle, window: &WebviewWindow, mode: Mode) {
-    let _ = app.emit("panel://mode", mode_info(window, mode));
+    let _ = app.emit_to(EDGE, "panel://mode", mode_info(window, mode));
 }
 
 /// What the page renders at startup: it may have missed the first `panel://mode`.
 #[tauri::command]
 pub fn panel_mode(app: AppHandle) -> Option<ModeInfo> {
-    let window = app.get_webview_window(LABEL)?;
+    let window = app.get_webview_window(EDGE)?;
     Some(mode_info(&window, mode(&app)))
 }
 
@@ -431,15 +395,6 @@ fn set_visible(window: &WebviewWindow, show: bool) {
 #[cfg(not(windows))]
 fn set_visible(window: &WebviewWindow, show: bool) {
     let _ = if show { window.show() } else { window.hide() };
-}
-
-/// Moves and sizes the panel in one step, in physical pixels.
-#[tauri::command]
-pub fn panel_place(app: AppHandle, x: i32, y: i32, width: u32, height: u32) {
-    let Some(window) = app.get_webview_window(LABEL) else {
-        return;
-    };
-    place(&window, x, y, width, height);
 }
 
 #[cfg(windows)]
@@ -476,7 +431,7 @@ pub async fn panel_drag(app: AppHandle) -> bool {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let moved = handle
-            .get_webview_window(LABEL)
+            .get_webview_window(EDGE)
             .is_some_and(|window| drag_and_snap(&handle, &window));
         let _ = done.send(moved);
     });
@@ -488,20 +443,7 @@ fn drag_and_snap(app: &AppHandle, window: &WebviewWindow) -> bool {
         return false;
     };
     let panel = app.try_state::<Panel>();
-    if let Some(panel) = &panel {
-        panel.dragging.store(true, Ordering::Relaxed);
-    }
     drag(window);
-    // The focus change the move loop caused is delivered after this returns, so the guard outlives it.
-    if panel.is_some() {
-        let handle = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(400));
-            if let Some(panel) = handle.try_state::<Panel>() {
-                panel.dragging.store(false, Ordering::Relaxed);
-            }
-        });
-    }
     let mode = mode(app);
     let moved = match (window.outer_position(), window.outer_size()) {
         (Ok(to), Ok(size)) if (to.x - from.x).abs().max((to.y - from.y).abs()) > DRAG_SLOP => {
@@ -514,10 +456,6 @@ fn drag_and_snap(app: &AppHandle, window: &WebviewWindow) -> bool {
     };
     dock(window, mode);
     emit_mode(app, window, mode);
-    if mode == Mode::Open {
-        // The loop may have taken focus away from the panel the user is still working in.
-        set_focus(window, true);
-    }
     moved
 }
 
@@ -567,118 +505,6 @@ fn drag(window: &WebviewWindow) {
     let _ = window.start_dragging();
 }
 
-/// Where the cursor is inside the panel, in physical pixels from its top left corner, or none when it is outside
-/// the window or another window covers it. The page cannot tell this reliably itself: clicking in the panel moves
-/// keyboard focus to it, and the webview then reports that the mouse left.
-#[tauri::command]
-pub fn panel_pointer(app: AppHandle) -> Option<(i32, i32)> {
-    let window = app.get_webview_window(LABEL)?;
-    pointer(&window)
-}
-
-#[cfg(windows)]
-fn pointer(window: &WebviewWindow) -> Option<(i32, i32)> {
-    use windows_sys::Win32::Foundation::{POINT, RECT};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GA_ROOT, GetAncestor, GetCursorPos, GetWindowRect, WindowFromPoint,
-    };
-    let hwnd = window.hwnd().ok()?.0;
-    unsafe {
-        let mut at = POINT { x: 0, y: 0 };
-        if GetCursorPos(&mut at) == 0 {
-            return None;
-        }
-        let hit = WindowFromPoint(at);
-        if hit.is_null() || GetAncestor(hit, GA_ROOT) != hwnd {
-            return None;
-        }
-        let mut rect = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        if GetWindowRect(hwnd, &mut rect) == 0 {
-            return None;
-        }
-        Some((at.x - rect.left, at.y - rect.top))
-    }
-}
-
-#[cfg(not(windows))]
-fn pointer(window: &WebviewWindow) -> Option<(i32, i32)> {
-    let cursor = window.cursor_position().ok()?;
-    let at = window.outer_position().ok()?;
-    let size = window.outer_size().ok()?;
-    let (x, y) = (
-        (cursor.x - at.x as f64) as i32,
-        (cursor.y - at.y as f64) as i32,
-    );
-    (x >= 0 && y >= 0 && x < size.width as i32 && y < size.height as i32).then_some((x, y))
-}
-
-/// Whether the panel window (or its webview) is the foreground window right now.
-#[cfg(windows)]
-fn is_foreground(window: &WebviewWindow) -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetForegroundWindow};
-    let Ok(hwnd) = window.hwnd() else {
-        return false;
-    };
-    let front = unsafe { GetForegroundWindow() };
-    !front.is_null() && (front == hwnd.0 || unsafe { GetAncestor(front, GA_ROOT) } == hwnd.0)
-}
-
-#[cfg(not(windows))]
-fn is_foreground(window: &WebviewWindow) -> bool {
-    window.is_focused().unwrap_or(false)
-}
-
-/// The window that had focus before the panel took it, so it can get it back.
-#[cfg(windows)]
-static PREVIOUS: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
-
-#[cfg(windows)]
-fn set_focus(window: &WebviewWindow, focus: bool) {
-    use std::sync::atomic::Ordering;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, IsWindow, SetForegroundWindow,
-        SetWindowLongPtrW, WS_EX_NOACTIVATE,
-    };
-    let Ok(hwnd) = window.hwnd() else { return };
-    let ours = hwnd.0 as isize;
-    // The style is flipped here and not through `set_focusable`: that makes the window layer re-apply the
-    // visibility it remembers, and this window is shown and hidden with raw Win32 calls it knows nothing about.
-    let style = unsafe { GetWindowLongPtrW(hwnd.0, GWL_EXSTYLE) };
-    if focus {
-        let front = unsafe { GetForegroundWindow() } as isize;
-        if front != ours && front != 0 {
-            PREVIOUS.store(front, Ordering::Relaxed);
-        }
-        unsafe {
-            SetWindowLongPtrW(hwnd.0, GWL_EXSTYLE, style & !(WS_EX_NOACTIVATE as isize));
-            SetForegroundWindow(hwnd.0);
-        }
-    } else {
-        unsafe { SetWindowLongPtrW(hwnd.0, GWL_EXSTYLE, style | WS_EX_NOACTIVATE as isize) };
-        let previous = PREVIOUS.swap(0, Ordering::Relaxed);
-        // Only hand focus back when it is still ours; the user may have clicked somewhere else already.
-        if previous != 0
-            && unsafe { GetForegroundWindow() } as isize == ours
-            && unsafe { IsWindow(previous as _) } != 0
-        {
-            unsafe { SetForegroundWindow(previous as _) };
-        }
-    }
-}
-
-#[cfg(not(windows))]
-fn set_focus(window: &WebviewWindow, focus: bool) {
-    let _ = window.set_focusable(focus);
-    if focus {
-        let _ = window.set_focus();
-    }
-}
-
 /// A tool window is left out of Alt+Tab, which `skip_taskbar` alone does not do.
 #[cfg(windows)]
 fn hide_from_alt_tab(window: &WebviewWindow) {
@@ -702,15 +528,26 @@ fn hide_from_alt_tab(_window: &WebviewWindow) {}
 
 /// Events the page may raise: only user gestures inside the panel, never a way to take focus on its own.
 #[tauri::command]
-pub fn panel_event(app: AppHandle, name: String) {
+pub fn panel_event(app: AppHandle, name: String, serial: Option<u64>) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || edge_action(handle, name, serial));
+}
+
+fn edge_action(app: AppHandle, name: String, serial: Option<u64>) {
+    let notice = app.state::<Panel>().notice.lock().unwrap().clone();
+    // A delayed timeout or click from an older notice must not affect its replacement.
+    if serial != notice.as_ref().map(|n| n.serial) {
+        return;
+    }
     let event = match name.as_str() {
-        "dismiss" => Event::Dismiss,
-        "clicked" => Event::Clicked,
-        "hover-enter" => Event::HoverEnter,
-        "hover-leave" => Event::HoverLeave,
-        "toggle-pin" => Event::TogglePin,
-        // The floating Hopper or its notice was clicked: the same as the hotkey.
-        "open" => Event::Summon,
+        "idle" => Event::Idle,
+        "open" => {
+            dispatch(&app, Event::Open);
+            if let Some(n) = notice {
+                let _ = app.emit_to(LABEL, "panel://open-notice", n);
+            }
+            return;
+        }
         _ => return,
     };
     dispatch(&app, event);

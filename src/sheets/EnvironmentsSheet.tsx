@@ -114,7 +114,7 @@ export default function EnvironmentsSheet() {
   };
 
   const editing = view && errors && stage;
-  const title = editing ? `${view.draft.stage}/${view.draft.application || "new application"}` : reviewing ? `${STAGE_LABEL[reviewing]}: missing values` : stage ? stage.stage : "Environments";
+  const title = editing ? `${view.draft.stage}/${view.draft.application || "new application"}` : reviewing ? `${STAGE_LABEL[reviewing]}: missing values` : stage ? `Environments / ${stage.stage}` : "Environments";
   return (
     <Sheet
       open
@@ -146,7 +146,9 @@ export default function EnvironmentsSheet() {
               return (
                 <li key={a.application} className={cx("sh-env", envClass(stage.stage))}>
                   <button type="button" className="sh-env-open" onClick={() => openApp(stage, a.application)} aria-label={`Edit ${a.application}`}>
-                    <span className="sh-env-name">{a.application}</span>
+                    <span className="ev-main"><b>{a.application}</b>
+                      <span className="cv-muted">{a.variables.length} variables · {a.secrets.length} secrets · {a.allowedHosts.length} allowed hosts</span>
+                    </span>
                     {miss > 0 && <Chip tone="warn" tip="Secrets without a value on this machine">{miss} missing</Chip>}
                     <Icon name="caret-right" className="sh-env-go" />
                   </button>
@@ -171,7 +173,7 @@ export default function EnvironmentsSheet() {
               return (
                 <li key={e.stage} className={cx("ev-stage", envClass(e.stage), e.active && "is-active")}>
                   <button type="button" className="ev-open" onClick={() => setStageName(e.stage)} aria-label={`Open ${e.stage}`}>
-                    <i className={cx("ev-dot", gaps > 0 ? "is-warn" : apps > 0 && "is-ok")} aria-hidden="true" />
+                    <span className="env-stack" aria-hidden="true"><i /><i /><i /></span>
                     <span className="ev-main">
                       <b>{e.stage} {e.active && <Chip tone="accent"><Icon name="check" /> active</Chip>} {e.readOnly && <Chip>read-only</Chip>}</b>
                       <span className="cv-muted">{apps === 0 ? "No collections have values here yet" : `${apps} collection${apps === 1 ? "" : "s"} · ${gaps > 0 ? `${gaps} secret${gaps === 1 ? "" : "s"} without a value` : "all set"}`}</span>
@@ -183,7 +185,7 @@ export default function EnvironmentsSheet() {
               );
             })}
           </ul>
-          <p className="cv-muted ev-note">Values live on each collection's Variables tab. This sheet is for what a whole stage shares: the active one, read-only, allowed hosts and agent rules.</p>
+          <p className="cv-muted ev-note">Open an environment to manage variables, secrets, allowed hosts and agent rules.</p>
         </div>
       )}
     </Sheet>

@@ -730,6 +730,13 @@ impl Open {
             if let Some(id) = &snap.history_id {
                 lock(&self.index).record_use(id);
             }
+            if is_agent {
+                self.emit(Event::AgentSent {
+                    history_id: result.history_id.clone(),
+                    name: snap.request.name.clone(),
+                    status: result.status,
+                });
+            }
         }
 
         Ok(Sent {

@@ -6,10 +6,6 @@ export interface SpriteArt {
 }
 
 export const SPRITES = {
-  hopper: {
-    pal: { k: "var(--hop-k)", L: "var(--hop-L)", G: "var(--hop-G)", D: "var(--hop-D)" },
-    rows: ["kkkkkkkkkkkkkkkk", "kLLLLLLLLLLLLLGk", "kLDDDDDDDDDDDDGk", "kLDDDDDDDDDDDDGk", "kkGGGGGGGGGGGGkk", "kLGGGGGGGGGGGk", "kLGGGGGGGGGk", "kLGGGGGGGk", "kLGGGGGk", "kGGGGk", "kGGGGk", "kDDk", "kDDk", "kkkk"],
-  },
   diamond: {
     pal: { c: "#4aedd9", w: "#d5fff8", d: "#1fa39a" },
     rows: ["...cc...", "..cwcc..", ".cwcccd.", "cwccccdd", ".ccccdd.", "..cccd..", "...cd...", "....d..."],

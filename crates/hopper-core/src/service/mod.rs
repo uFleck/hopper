@@ -597,6 +597,14 @@ fn tree_nodes(
                     id: canon(&doc.id),
                     name: doc.name.clone(),
                     method: doc.method,
+                    url: doc.url.clone(),
+                    note: doc.notes.as_deref().and_then(|notes| {
+                        notes
+                            .trim()
+                            .lines()
+                            .next()
+                            .map(|line| line.chars().take(180).collect())
+                    }),
                     agent_access,
                     grant_suspended,
                     orphaned: doc.source.as_ref().is_some_and(|s| s.orphaned),

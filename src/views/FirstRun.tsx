@@ -1,4 +1,4 @@
-import { Mascot } from "../components/Mascot";
+import { PrismScene } from "../components/PrismScene";
 import { useEffect, useState, type FormEvent } from "react";
 import { initWorkspace, openAgentSheet, openWorkspace, pickAndOpenWorkspace, useStore } from "../store";
 import { invoke, type DiscoveredWorkspace } from "../ipc";
@@ -86,6 +86,7 @@ function WorkspaceList({ label, title, items }: { label: string; title: string; 
 
 /** Shown while no workspace is open: pick a folder, reopen a recent one, or create a new one. */
 export default function FirstRun() {
+  const showScene = useStore((s) => s.settings?.showMascot ?? true);
   const recentWorkspaces = useStore((s) => s.recentWorkspaces);
   const [creating, setCreating] = useState(false);
   const [discovered, setDiscovered] = useState<DiscoveredWorkspace[]>([]);
@@ -109,15 +110,12 @@ export default function FirstRun() {
   return (
     <div className="firstrun">
       <div className="firstrun-hero">
-        <div className="firstrun-wm">
-          <Mascot state="sleeping" size={52} />
-          <span>Hopper</span>
-        </div>
+        {showScene && !creating && <PrismScene />}
         <h1 className="firstrun-title">Open a workspace</h1>
-        <p className="firstrun-sub">A workspace is a folder that holds your collections, environments and imported specs.</p>
+        <p className="firstrun-sub">Choose a folder with your collections, environments and OpenAPI specs.</p>
         <div className="firstrun-actions">
           <Button variant="primary" icon="folder-open" onClick={() => void pickAndOpenWorkspace()}>Open folder</Button>
-          <Button icon="folder-plus" onClick={() => setCreating((c) => !c)} aria-expanded={creating}>Create a workspace here</Button>
+          <Button icon="folder-plus" onClick={() => setCreating((c) => !c)} aria-expanded={creating}>Create workspace</Button>
         </div>
       </div>
 

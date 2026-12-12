@@ -613,6 +613,10 @@ async fn local_environment_is_always_allowed_for_agents() {
         .unwrap();
     let out = h.agent_send(&id).await.unwrap();
     assert_eq!(out["status"], 200);
+    let history = h.svc.history_list(&id).await.unwrap();
+    assert!(h.sink.events().iter().any(|event| matches!(
+        event, Event::AgentSent { history_id, status: 200, .. } if history_id == &history[0].id
+    )));
     assert_eq!(
         h.activity().await[0].allowed_by.as_deref(),
         Some("local environment")

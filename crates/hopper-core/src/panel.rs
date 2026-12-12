@@ -1,49 +1,29 @@
-//! Visibility and focus rules for the companion panel (PLAN section 0), as a
-//! pure state machine. The Tauri shell feeds it events and performs the
-//! returned `Outcome`; the Win32 calls stay in thin functions on the other side.
-//!
-//! The invariant the rules protect: only a deliberate user action (summon,
-//! click) ever takes keyboard focus. Everything the app or an agent causes
-//! shows the panel passively.
+//! Desktop focus and edge widget visibility. A background desktop can remain
+//! visible while the edge is hidden, pinned or showing a temporary notice.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// Nothing on screen.
     Hidden,
-    /// The mascot tucked against the screen edge.
     Tab,
-    /// Pinned ticker: last request, status, agent activity.
     Compact,
-    /// The full panel.
+    /// The desktop has focus or is waiting for an approval. Suppress the edge.
     Open,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Cause {
-    Summon,
-    Hover,
-    Passive,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    /// Global hotkey: opens and takes focus, or closes when already focused.
+    /// Toggle from the hotkey or tray.
     Summon,
-    /// Esc inside the panel.
+    /// Explicit open from the launcher, a tray command or a notice.
+    Open,
     Dismiss,
-    /// The user clicked into the panel.
-    Clicked,
-    /// Focus moved to another window.
+    Activated,
     FocusLost,
-    /// A request is in flight, an agent is working, a response just finished.
     Activity,
-    /// Nothing is happening any more.
     Idle,
-    /// The agent needs a decision; the full panel must be visible.
+    ShowRequest,
     ApprovalNeeded,
     ApprovalResolved,
-    HoverEnter,
-    HoverLeave,
     TogglePin,
     SetAlwaysShowTab(bool),
 }
@@ -51,9 +31,7 @@ pub enum Event {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
     Unchanged,
-    /// Remember the foreground window, then activate the panel.
     Take,
-    /// Return focus to the remembered window (if the panel still has it).
     Release,
 }
 
@@ -64,47 +42,28 @@ pub struct Outcome {
     pub focus: Focus,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy)]
 pub struct PanelState {
-    mode: Mode,
-    cause: Cause,
     focused: bool,
     pinned: bool,
     always_show_tab: bool,
-    approval_pending: bool,
-}
-
-impl Default for PanelState {
-    fn default() -> Self {
-        Self {
-            mode: Mode::Hidden,
-            cause: Cause::Passive,
-            focused: false,
-            pinned: false,
-            always_show_tab: false,
-            approval_pending: false,
-        }
-    }
+    notice: bool,
+    approvals: usize,
 }
 
 impl PanelState {
     pub fn new(always_show_tab: bool, pinned: bool) -> Self {
-        let mut s = Self {
+        Self {
             always_show_tab,
             pinned,
             ..Self::default()
-        };
-        s.mode = s.resting();
-        s
+        }
     }
 
     pub fn mode(&self) -> Mode {
-        self.mode
-    }
-
-    /// Where the panel sits when nothing is asking for attention.
-    fn resting(&self) -> Mode {
-        if self.pinned {
+        if self.focused || self.approvals > 0 {
+            Mode::Open
+        } else if self.pinned || self.notice {
             Mode::Compact
         } else if self.always_show_tab {
             Mode::Tab
@@ -114,122 +73,40 @@ impl PanelState {
     }
 
     pub fn step(&mut self, event: Event) -> Outcome {
-        let before = self.mode;
-        let focus = self.apply(event);
-        Outcome {
-            mode: self.mode,
-            mode_changed: self.mode != before,
-            focus,
-        }
-    }
-
-    fn apply(&mut self, event: Event) -> Focus {
+        let before = self.mode();
+        let mut focus = Focus::Unchanged;
         match event {
-            Event::Summon => {
-                if self.mode == Mode::Open && self.focused {
-                    self.close()
-                } else {
-                    self.mode = Mode::Open;
-                    self.cause = Cause::Summon;
-                    self.focused = true;
-                    Focus::Take
+            Event::Open | Event::Summon => {
+                if event == Event::Summon && self.focused {
+                    return self.step(Event::Dismiss);
                 }
+                self.focused = true;
+                focus = Focus::Take;
             }
             Event::Dismiss => {
-                // Esc never dismisses a pending approval: that needs a decision.
-                if self.approval_pending {
-                    Focus::Unchanged
-                } else {
-                    self.close()
+                if self.approvals == 0 && self.focused {
+                    self.focused = false;
+                    focus = Focus::Release;
                 }
             }
-            Event::Clicked => {
-                if self.mode == Mode::Open && !self.focused {
-                    self.focused = true;
-                    Focus::Take
-                } else {
-                    Focus::Unchanged
-                }
-            }
-            Event::FocusLost => {
-                self.focused = false;
-                if self.mode == Mode::Open && !self.pinned && !self.approval_pending {
-                    self.mode = self.resting();
-                }
-                Focus::Release
-            }
-            Event::Activity => {
-                if matches!(self.mode, Mode::Hidden | Mode::Tab) {
-                    self.mode = Mode::Compact;
-                    self.cause = Cause::Passive;
-                }
-                Focus::Unchanged
-            }
-            Event::Idle => {
-                if self.mode == Mode::Compact && self.cause == Cause::Passive && !self.pinned {
-                    self.mode = self.resting();
-                }
-                Focus::Unchanged
-            }
-            Event::ApprovalNeeded => {
-                self.approval_pending = true;
-                if self.mode != Mode::Open {
-                    self.mode = Mode::Open;
-                    self.cause = Cause::Passive;
-                }
-                // Never focus: keystrokes meant for another window must not land here.
-                Focus::Unchanged
-            }
-            Event::ApprovalResolved => {
-                self.approval_pending = false;
-                if self.mode == Mode::Open && !self.focused && self.cause == Cause::Passive {
-                    self.mode = self.resting();
-                }
-                Focus::Unchanged
-            }
-            Event::HoverEnter => {
-                if matches!(self.mode, Mode::Tab | Mode::Compact) {
-                    self.mode = Mode::Open;
-                    self.cause = Cause::Hover;
-                }
-                Focus::Unchanged
-            }
-            Event::HoverLeave => {
-                if self.mode == Mode::Open
-                    && self.cause == Cause::Hover
-                    && !self.focused
-                    && !self.approval_pending
-                {
-                    self.mode = self.resting();
-                }
-                Focus::Unchanged
-            }
-            Event::TogglePin => {
-                self.pinned = !self.pinned;
-                if !self.pinned && self.mode == Mode::Compact {
-                    self.mode = self.resting();
-                } else if self.pinned && matches!(self.mode, Mode::Hidden | Mode::Tab) {
-                    self.mode = Mode::Compact;
-                }
-                Focus::Unchanged
-            }
-            Event::SetAlwaysShowTab(on) => {
-                self.always_show_tab = on;
-                if matches!(self.mode, Mode::Hidden | Mode::Tab) {
-                    self.mode = self.resting();
-                }
-                Focus::Unchanged
-            }
+            Event::Activated => self.focused = true,
+            Event::FocusLost => self.focused = false,
+            Event::ShowRequest => {}
+            Event::Activity => self.notice = true,
+            Event::Idle => self.notice = false,
+            Event::ApprovalNeeded => self.approvals += 1,
+            Event::ApprovalResolved => self.approvals = self.approvals.saturating_sub(1),
+            Event::TogglePin => self.pinned = !self.pinned,
+            Event::SetAlwaysShowTab(on) => self.always_show_tab = on,
         }
-    }
-
-    fn close(&mut self) -> Focus {
-        self.mode = self.resting();
-        let had_focus = std::mem::take(&mut self.focused);
-        if had_focus {
-            Focus::Release
-        } else {
-            Focus::Unchanged
+        let mode = self.mode();
+        if mode == Mode::Open {
+            self.notice = false;
+        }
+        Outcome {
+            mode,
+            mode_changed: before != mode,
+            focus,
         }
     }
 }
@@ -267,14 +144,24 @@ mod tests {
     }
 
     #[test]
-    fn clicking_away_closes_unless_pinned() {
+    fn clicking_away_restores_the_edge_even_when_pinned() {
         let mut s = PanelState::default();
         s.step(Event::Summon);
         assert_eq!(s.step(Event::FocusLost).mode, Mode::Hidden);
 
         let mut pinned = PanelState::new(false, true);
         pinned.step(Event::Summon);
-        assert_eq!(pinned.step(Event::FocusLost).mode, Mode::Open);
+        assert_eq!(pinned.step(Event::FocusLost).mode, Mode::Compact);
+    }
+
+    #[test]
+    fn taskbar_activation_dismisses_the_edge_notice_without_requesting_focus() {
+        let mut state = PanelState::default();
+        state.step(Event::Activity);
+        let o = state.step(Event::Activated);
+        assert_eq!((o.mode, o.focus), (Mode::Open, Focus::Unchanged));
+        assert_eq!(state.step(Event::Idle).mode, Mode::Open);
+        assert_eq!(state.step(Event::FocusLost).mode, Mode::Hidden);
     }
 
     #[test]
@@ -282,8 +169,8 @@ mod tests {
         let mut s = PanelState::default();
         for e in [
             Event::Activity,
+            Event::ShowRequest,
             Event::ApprovalNeeded,
-            Event::HoverEnter,
             Event::Idle,
         ] {
             assert_ne!(s.step(e).focus, Focus::Take, "{e:?}");
@@ -319,7 +206,6 @@ mod tests {
         assert_eq!((o.mode, o.focus), (Mode::Open, Focus::Unchanged));
         assert_eq!(s.step(Event::Dismiss).mode, Mode::Open);
         assert_eq!(s.step(Event::FocusLost).mode, Mode::Open);
-        assert_eq!(s.step(Event::HoverLeave).mode, Mode::Open);
         assert_eq!(s.step(Event::ApprovalResolved).mode, Mode::Hidden);
     }
 
@@ -327,25 +213,41 @@ mod tests {
     fn resolving_an_approval_keeps_a_panel_the_user_is_working_in() {
         let mut s = PanelState::default();
         s.step(Event::ApprovalNeeded);
-        s.step(Event::Clicked);
+        s.step(Event::Activated);
         assert_eq!(s.step(Event::ApprovalResolved).mode, Mode::Open);
     }
 
     #[test]
-    fn hover_opens_from_the_tab_and_closes_on_leave_unless_clicked() {
-        let mut s = PanelState::new(true, false);
-        assert_eq!(s.step(Event::HoverEnter).mode, Mode::Open);
-        assert_eq!(s.step(Event::HoverLeave).mode, Mode::Tab);
-
-        s.step(Event::HoverEnter);
-        s.step(Event::Clicked);
-        assert_eq!(s.step(Event::HoverLeave).mode, Mode::Open);
+    fn opening_from_the_launcher_does_not_toggle_a_focused_desktop() {
+        let mut s = PanelState::default();
+        s.step(Event::Activated);
+        let o = s.step(Event::Open);
+        assert_eq!((o.mode, o.focus), (Mode::Open, Focus::Take));
     }
 
     #[test]
-    fn hover_does_nothing_when_fully_hidden() {
+    fn an_unfocused_desktop_returns_to_idle_only_after_the_last_approval() {
         let mut s = PanelState::default();
-        assert!(!s.step(Event::HoverEnter).mode_changed);
+        run(
+            &mut s,
+            &[
+                Event::Activated,
+                Event::ApprovalNeeded,
+                Event::ApprovalNeeded,
+                Event::FocusLost,
+            ],
+        );
+        assert_eq!(s.step(Event::ApprovalResolved).mode, Mode::Open);
+        assert_eq!(s.step(Event::ApprovalResolved).mode, Mode::Hidden);
+        assert_eq!(s.step(Event::Activity).mode, Mode::Compact);
+    }
+
+    #[test]
+    fn unpinning_keeps_an_active_notice_until_it_expires() {
+        let mut s = PanelState::new(false, true);
+        s.step(Event::Activity);
+        assert_eq!(s.step(Event::TogglePin).mode, Mode::Compact);
+        assert_eq!(s.step(Event::Idle).mode, Mode::Hidden);
     }
 
     #[test]

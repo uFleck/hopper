@@ -71,7 +71,7 @@ mod win {
     }
 
     fn panel_hwnd(app: &AppHandle) -> Option<HWND> {
-        Some(app.get_webview_window(panel::LABEL)?.hwnd().ok()?.0)
+        Some(app.get_webview_window(panel::EDGE)?.hwnd().ok()?.0)
     }
 
     fn evaluate(app: &AppHandle) {

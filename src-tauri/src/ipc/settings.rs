@@ -31,11 +31,12 @@ pub async fn settings_set(
         }
     };
     panel::dispatch(&app, Event::SetAlwaysShowTab(saved.always_show_tab));
-    panel::set_width(&app, saved.width_preset);
     if let Some(on) = saved.start_with_windows {
         apply_autostart(&app, on);
     }
-    // The theme is stored only; the page applies it.
+    if old.theme != saved.theme {
+        panel::set_theme(&app, saved.theme);
+    }
     Ok(saved)
 }
 

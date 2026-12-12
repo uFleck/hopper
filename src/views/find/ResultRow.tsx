@@ -5,6 +5,9 @@ import { ACCESS_LABEL, highlightSegments } from "./model";
 
 export interface RowItem {
   key: string;
+  requestId?: string;
+  url?: string;
+  note?: string;
   method: Method;
   /** The path (with `matches` to highlight) or, for the saved list, the request name. */
   text: string;

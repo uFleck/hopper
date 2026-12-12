@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { cancel, closeRequest, loadCollectionAuth, refreshScopeVars, saveRequest, scopeLayers, scopeTargets, selectDraftRun, send, editDraft, useStore } from "../store";
 import { confirm, cx } from "../ui";
 import { AddVariableDialog } from "./request/AddVariableDialog";
@@ -13,7 +13,7 @@ import "../styles/request.css";
 import "../styles/collection.css";
 import "../styles/response.css";
 
-/** The request editor with its response: one bar, a tab strip that folds once the request has been sent, then the response. */
+/** The request editor with its response: a shared address bar above independently scrollable panes. */
 export default function RequestView() {
   const draft = useStore((s) => s.draft);
   const stageDto = useStore((s) => s.environments.find((e) => e.active));
@@ -23,9 +23,22 @@ export default function RequestView() {
   const inheritedAuth = useStore((s) => (s.draft?.base.collection ? s.collectionAuth[s.draft.base.collection]?.auth : undefined));
   const [picking, setPicking] = useState(false);
   const [armed, setArmed] = useState(false);
-  const [tab, setTab] = useState<RequestTab>("params");
+  const [tab, setTab] = useState<RequestTab>(() => draft ? defaultTab(draft.doc) : "params");
   const [folded, setFolded] = useState(false);
-  const resp = useRef<HTMLElement>(null);
+  const [split, setSplit] = useState(() => {
+    try {
+      const width = Number(localStorage.getItem("hopper.requestWidth"));
+      if (width >= 32 && width <= 68) return width;
+    } catch { /* Keep the default when storage is disabled. */ }
+    return 54;
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try { localStorage.setItem("hopper.requestWidth", String(split)); } catch { /* Session only. */ }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [split]);
+  const resize = (value: number) => setSplit(Math.max(32, Math.min(68, Math.round(value))));
 
   const folderKey = useStore((s) => s.draft?.base.folder.join("/") ?? "");
   const savedId = useStore((s) => (s.draft && s.draft.base.revision !== null && s.draft.doc.id ? s.draft.doc.id : null));
@@ -37,27 +50,6 @@ export default function RequestView() {
 
   const info = useMemo(() => varInfo(env, scopeLayers(scopeVars, targets), collection ?? null), [env, scopeVars, targets, collection]);
   const variables = useMemo(() => variableOptions(info), [info]);
-
-  const runId = draft?.runId;
-  useEffect(() => {
-    if (runId) resp.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [runId]);
-
-  // Sending folds the tab strip so the response gets the room. Opening another request starts from its own state.
-  const docId = draft?.doc.id;
-  const docRef = useRef(draft?.doc);
-  docRef.current = draft?.doc;
-  const prevDocId = useRef(docId);
-  useEffect(() => {
-    if (prevDocId.current && prevDocId.current !== docId && docRef.current) {
-      setTab(defaultTab(docRef.current));
-      setFolded(!!runId);
-    }
-    prevDocId.current = docId;
-  }, [docId, runId]);
-  useEffect(() => {
-    if (runId) setFolded(true);
-  }, [runId]);
 
   const needArm = env?.name === "production" && !!draft && draft.doc.method !== "GET";
   // The arm switch holds for 5 seconds, and never carries over to another request, method or environment.
@@ -109,12 +101,31 @@ export default function RequestView() {
     <div className={`rv${env?.name === "production" ? " rv--prod" : ""}`} onKeyDown={onKeyDown}>
       <RequestHeader draft={draft} env={env} info={info} variables={variables} run={run} needArm={needArm} armed={armed} onArm={() => setArmed((a) => !a)} onSend={() => void doSend()} onCancel={() => void cancel()} onSave={() => void save()} onBack={() => void back()} />
       <div className="rv-main">
-        <Banners draft={draft} />
-        <MissingSecretBanner doc={draft.doc} info={info} collection={collection ?? null} inherited={inheritedAuth} onSend={() => void doSend()} busy={inFlight} />
-        <RequestSections doc={draft.doc} edit={editDraft} info={info} variables={variables} readOnly={readOnly} onSave={() => void save()} tab={tab} folded={folded} onChange={(t, f) => (setTab(t), setFolded(f))} />
-        <section ref={resp} className={cx("rv-card", tone !== "var(--wire)" && "is-lit")} style={{ "--rc": tone } as CSSProperties}>
-          <ResponsePane run={run} requestId={saved ? draft.doc.id : null} onRetry={() => void doSend()} />
-        </section>
+        <div className="rv-alerts">
+          <Banners draft={draft} />
+          <MissingSecretBanner doc={draft.doc} info={info} collection={collection ?? null} inherited={inheritedAuth} onSend={() => void doSend()} busy={inFlight} />
+        </div>
+        <div className="rv-split" style={{ "--split": split + "%" } as CSSProperties}>
+          <RequestSections doc={draft.doc} edit={editDraft} info={info} variables={variables} readOnly={readOnly} onSave={() => void save()} tab={tab} folded={folded} onChange={(t, f) => (setTab(t), setFolded(f))} />
+          <div className="rv-divider" role="separator" tabIndex={0} aria-label="Request width" aria-orientation="vertical"
+            aria-valuemin={32} aria-valuemax={68} aria-valuenow={split}
+            onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+            onPointerMove={(e) => {
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+              const rect = e.currentTarget.parentElement!.getBoundingClientRect();
+              resize(100 * (e.clientX - rect.left) / rect.width);
+            }}
+            onDoubleClick={() => setSplit(54)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                e.preventDefault();
+                resize(split + (e.key === "ArrowRight" ? 2 : -2));
+              }
+            }} />
+          <section className={cx("rv-card", tone !== "var(--wire)" && "is-lit")} style={{ "--rc": tone } as CSSProperties}>
+            <ResponsePane run={run} requestId={saved ? draft.doc.id : null} onRetry={() => void doSend()} />
+          </section>
+        </div>
       </div>
       {picking && <SaveDialog onClose={() => setPicking(false)} />}
       {addingVariable && <AddVariableDialog name={addingVariable} collection={collection ?? null} />}

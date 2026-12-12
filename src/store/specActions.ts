@@ -24,13 +24,13 @@ export const SEARCH_MAX = 300;
 
 /** Asks the backend for the next page of the current search (the store's own search asks for the first 50). */
 export async function searchMore(): Promise<void> {
-  const { query, tag, method, result } = getState().search;
+  const { query, tag, method, collection, result } = getState().search;
   if (!result || result.hits.length >= Math.min(result.total, SEARCH_MAX)) return;
   const limit = Math.min(result.hits.length + SEARCH_PAGE, SEARCH_MAX);
   try {
-    const next = await invoke("search_routes", { query, tag: tag ?? undefined, method: method ?? undefined, limit });
+    const next = await invoke("search_routes", { query, collection, tag: tag ?? undefined, method: method ?? undefined, limit });
     const now = getState().search;
-    if (now.query === query && now.tag === tag && now.method === method) setState((s) => ({ search: { ...s.search, result: next } }));
+    if (now.collection === collection && now.query === query && now.tag === tag && now.method === method) setState((s) => ({ search: { ...s.search, result: next } }));
   } catch (e) {
     toast(toHopperError(e).message, "error");
   }
