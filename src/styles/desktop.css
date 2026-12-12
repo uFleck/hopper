@@ -1,14 +1,27 @@
 /* Prism desktop */
 :root { --prism-pane: #211d31; --gutter: clamp(14px, 1.7vw, 30px); }
 :root[data-theme="light"] { --prism-pane: #f5f2fb; }
-.panel .hdr { flex: none; padding: 8px var(--gutter); border-bottom: 1px solid var(--border-default); gap: 12px; }
+.panel .hdr { flex: none; padding: 8px 6px 8px var(--gutter); border-bottom: 1px solid var(--border-default); gap: 12px; user-select: none; }
 .hdr .panel-title { display: flex; align-items: center; gap: 16px; user-select: none; }
 .hdr .hdr-brand { font: 600 28px/1 var(--font-pixel); }
 .hdr .workspace-name { color: var(--text-secondary); font-size: 15px; }
 .hdr .workspace-name::before { content: "/"; color: var(--text-tertiary); margin-right: 16px; }
 .hdr .hdr-mark { margin: 0; transition: transform .4s var(--spring); }
 .hdr .hdr-mark:hover { transform: rotate(-8deg) translateY(-3px); }
+/* The mark is drawn: let the header under it take the press, so the whole bar, logo included, drags the window. */
+.hdr .hdr-mark > * { pointer-events: none; }
 .hdr .env-pill { background: transparent; height: 36px; font-size: 14px; }
+
+/* Window buttons. The caption is gone, so these sit where the OS put them but read as the app's own controls. */
+.hdr-win { display: flex; flex: none; align-items: center; gap: 2px; margin-left: 2px; }
+.win-btn { display: grid; flex: none; width: 34px; height: 34px; padding: 0; place-items: center; border: 0; border-radius: 9px; background: transparent; color: var(--text-secondary); font-size: 15px; cursor: pointer; transition: background var(--fast) var(--ease), color var(--fast) var(--ease); }
+.win-btn > i { transition: transform 120ms var(--ease); }
+.win-btn:hover { background: var(--hover-tint); color: var(--text-primary); }
+.win-btn:active { background: var(--press-tint); }
+.win-btn:active > i { transform: scale(0.88); }
+.win-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.win-close:hover { background: color-mix(in srgb, var(--err) 16%, transparent); color: var(--err); }
+.win-close:active { background: color-mix(in srgb, var(--err) 24%, transparent); }
 .hdr .env-pill:hover { background: var(--hover-tint); }
 .env-pill > i:first-child { transform: rotate(45deg); box-shadow: 0 0 0 4px color-mix(in srgb,var(--c) 16%,transparent); margin-right: 4px; }
 .latest,.catalog-filter button,.preview-meta,.catalog-request {
@@ -132,7 +145,7 @@
   .request-preview { flex: none; width: 100%; }
   .request-preview .prism-scene { height: clamp(90px,18vh,142px); }
   .request-preview > :not(.prism-scene),.latest span,.hdr .workspace-name { display: none; }
-  .panel .hdr { gap: 2px; padding: 8px 12px; }
+  .panel .hdr { gap: 2px; padding: 8px 6px 8px 12px; }
   .hdr .hdr-brand { font-size: 22px; }
   .catalog-request { gap: 8px; padding-left: 7px; }
   .rv .rv-send:not(.is-red) { padding-inline: 9px; }
