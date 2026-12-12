@@ -59,7 +59,7 @@ export function GrantsTab() {
                 <li key={g.requestId} className="ag-grant">
                   <input type="checkbox" aria-label={`Select ${g.requestName}`} checked={picked.has(g.requestId)} onChange={() => toggle(g.requestId)} />
                   <span className="ag-grant-name">{g.requestName}</span>
-                  {g.suspended && <Chip tone="warn" tip="The agent edited this request, so the grant is paused">changed by agent</Chip>}
+                  {g.suspended && <Chip tone="warn" tip={g.pauseReason ?? "Review the request and environment"}>Paused</Chip>}
                   <Select aria-label={`Agent access for ${g.requestName}`} value={mode} onChange={(e) => void switchMode(g.requestId, e.target.value as AgentMode)}>
                     {MODE_ORDER.map((k) => <option key={k} value={k}>{MODES[k].label}</option>)}
                   </Select>

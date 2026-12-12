@@ -69,6 +69,7 @@ export function ApprovalCard({ approval, position }: { approval: ApprovalRequest
       </div>
       {production && <p className="ap-prod" role="note"><Icon name="warning" /> This is production. It will reach real systems.</p>}
       <p className="ap-reason">Why it asks: {approval.reason}</p>
+      {!inline && !approval.hostAllowed && <p className="ap-risk">To use Auto, add this host under Environments → {approval.stage} → {approval.application} → Network safety.</p>}
       <div className="ap-req">
         <div className="ap-line"><Chip method={r.method} /><code className="ap-url">{r.url}</code></div>
         {r.headers.length > 0 && (
@@ -82,11 +83,11 @@ export function ApprovalCard({ approval, position }: { approval: ApprovalRequest
       </div>
       <p className="ap-state" role="status" aria-live="polite">{armed ? "Choose one. Nothing is selected for you." : "Getting ready. Buttons unlock in a moment so a stray keypress cannot approve this."}</p>
       <div className={cx("ap-actions", inline && "is-inline")}>
-        {DECISIONS.filter((d) => !inline || INLINE_DECISIONS.has(d.decision)).map((d) => (
+        {DECISIONS.filter((d) => inline ? INLINE_DECISIONS.has(d.decision) : approval.hostAllowed || d.decision !== "always_allow").map((d) => (
           <Button key={d.decision} className={`ap-${d.decision}`} variant={d.variant} disabled={!armed || busy} data-tip={d.hint} onClick={() => void decide(d.decision)}>{d.label}</Button>
         ))}
       </div>
-      {approval.requestId && (
+      {approval.requestId && approval.hostAllowed && (
         <details className="ap-more">
           <summary>More ways to always allow</summary>
           <p className="ap-risk"><Icon name="warning" /> Text an agent reads, such as a web page, a file or an API response, can steer it. These keep running without asking after the agent changes the request, so use them only for requests you trust.</p>

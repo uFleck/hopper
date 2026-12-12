@@ -3,6 +3,7 @@
   "armAfterMs": 500,
   "client": "claude",
   "createdAt": "2026-01-01T00:00:00Z",
+  "hostAllowed": true,
   "id": "01J0000000000000000000000B",
   "reason": "no grant",
   "request": {

@@ -25,7 +25,7 @@ export interface RowItem {
 export const ACCESS_TONE: Record<AgentAccess, Tone> = { ask: "neutral", auto: "ok", blocked: "err" };
 
 export function AccessChip({ access, suspended }: { access: AgentAccess; suspended?: boolean }) {
-  if (suspended) return <Chip tone="warn" tip="Changed by the agent, review and re-allow">Review</Chip>;
+  if (suspended) return <Chip tone="warn" tip="Grant paused. Review the request and environment.">Review</Chip>;
   return <Chip tone={ACCESS_TONE[access]} tip={`Agent access: ${ACCESS_LABEL[access]}`}>{ACCESS_LABEL[access]}</Chip>;
 }
 

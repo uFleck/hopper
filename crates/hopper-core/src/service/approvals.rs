@@ -24,6 +24,7 @@ pub(crate) struct Pending {
     pub request_id: Option<String>,
     /// The saved request as it was when the question was asked.
     pub doc: Option<Request>,
+    pub selected_stage: Option<Stage>,
     pub binding: String,
     pub session_key: String,
 }
@@ -36,7 +37,9 @@ pub(crate) struct AskInfo {
     pub application: String,
     pub masked: MaskedRequest,
     pub reason: String,
+    pub host_allowed: bool,
     pub doc: Option<Request>,
+    pub selected_stage: Option<Stage>,
     pub binding: String,
     pub session_key: String,
 }
@@ -196,6 +199,7 @@ impl Open {
             application: info.application,
             request: info.masked,
             reason: info.reason,
+            host_allowed: info.host_allowed,
             created_at: now_rfc3339(),
             arm_after_ms: ARM_AFTER_MS,
         };
@@ -206,6 +210,7 @@ impl Open {
                 tx,
                 request_id: info.request_id,
                 doc: info.doc,
+                selected_stage: info.selected_stage,
                 binding: info.binding,
                 session_key: info.session_key,
             },
@@ -282,8 +287,15 @@ impl Open {
                 };
                 match (&pending.request_id, &pending.doc) {
                     (Some(rid), Some(doc)) => {
-                        self.write_grant(rid, AgentAccess::Auto, scope, doc, &pending.binding)
-                            .await?
+                        self.write_grant(
+                            rid,
+                            AgentAccess::Auto,
+                            scope,
+                            doc,
+                            &pending.binding,
+                            pending.selected_stage,
+                        )
+                        .await?
                     }
                     _ => {
                         lock(&self.session).insert(pending.session_key.clone());
@@ -298,6 +310,7 @@ impl Open {
                         GrantScope::Exact,
                         doc,
                         &pending.binding,
+                        pending.selected_stage,
                     )
                     .await?;
                 }
@@ -313,13 +326,14 @@ impl Open {
         scope: GrantScope,
         doc: &Request,
         binding: &str,
+        stage: Option<Stage>,
     ) -> Result<(), HopperError> {
         let (data, rid, grant) = (
             self.data.clone(),
             canon(request_id),
             Grant::new(access, scope, doc, binding.to_owned()),
         );
-        blocking(move || data.set_grant(&rid, grant)).await??;
+        blocking(move || data.set_grant_for(&rid, stage, grant)).await??;
         let o = self.clone();
         blocking(move || o.refresh_index()).await?;
         Ok(())
