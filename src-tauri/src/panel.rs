@@ -214,6 +214,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let foreground = !std::env::args().any(|arg| arg == "--background");
     let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
         .title("Hopper")
+        .decorations(false)
         .inner_size(1320., 860.)
         .min_inner_size(720., 510.)
         .resizable(true)
@@ -231,9 +232,34 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         );
     }
     builder.build()?;
+    // A captionless window is square by default; ask Windows 11 for the same corners as every other window.
+    if let Some(desktop) = app.get_webview_window(LABEL) {
+        round_corners(&desktop);
+    }
     refresh_edge(app);
     Ok(())
 }
+
+#[cfg(windows)]
+fn round_corners(window: &WebviewWindow) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    };
+    if let Ok(hwnd) = window.hwnd() {
+        let preference = DWMWCP_ROUND;
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd.0,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                &preference as *const _ as *const _,
+                std::mem::size_of_val(&preference) as u32,
+            );
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn round_corners(_window: &WebviewWindow) {}
 
 type Area = tauri::PhysicalRect<i32, u32>;
 
