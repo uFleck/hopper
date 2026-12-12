@@ -121,7 +121,11 @@ export function draftSaved(d: DraftState, saved: RequestDto, sentDoc: RequestDoc
 /** A fresh server copy arrived while the draft is open. Returns it replaced when clean, or flagged `external` when dirty. */
 export function draftMeetsDisk(d: DraftState, disk: RequestDto | null): DraftState {
   if (d.saving) return d;
-  if (disk && disk.revision === d.expectedRevision) return d;
+  if (disk && disk.revision === d.expectedRevision) {
+    const { agentAccess, agentScope, grantSuspended } = disk;
+    if (agentAccess === d.base.agentAccess && agentScope === d.base.agentScope && grantSuspended === d.base.grantSuspended) return d;
+    return { ...d, base: { ...d.base, agentAccess, agentScope, grantSuspended } };
+  }
   if (d.base.revision === null) return d; // never saved: nothing on disk to disagree with
   if (!d.dirty && disk) return { ...draftFromDto(disk), runId: d.runId };
   return d.external ? d : { ...d, external: true };

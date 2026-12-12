@@ -466,8 +466,8 @@ impl Open {
             )
         };
         let (rules, grants) = {
-            let (data, stage) = (self.data.clone(), env.policy_stage());
-            blocking(move || (rules_for(&data, stage), data.grants())).await?
+            let (data, stage, selected) = (self.data.clone(), env.policy_stage(), env.stage);
+            blocking(move || (rules_for(&data, stage), data.grants_for(selected))).await?
         };
         let is_agent = agent_client.is_some();
         let decision = if is_agent && rules.is_err() {
@@ -561,8 +561,12 @@ impl Open {
                         .saved_id
                         .as_ref()
                         .and_then(|id| grants.as_ref().ok().and_then(|g| g.get(id)).cloned());
+                    let host_allowed = policy::host_allowed(&host, &allowed_hosts);
                     let reason = match (&snap.saved_id, &grant) {
                         (None, _) => "inline request",
+                        (Some(_), _) if !host_allowed => {
+                            "host is not in the environment's allowed hosts"
+                        }
                         (Some(_), Some(g))
                             if g.access == AgentAccess::Auto
                                 && !g.content_matches(&snap.request) =>
@@ -573,9 +577,6 @@ impl Open {
                             if g.access == AgentAccess::Auto && !g.binding_matches(&binding) =>
                         {
                             "grant suspended: destination or inherited settings changed"
-                        }
-                        (Some(_), Some(g)) if g.access == AgentAccess::Auto => {
-                            "host is not in the environment's allowed hosts"
                         }
                         _ => "no grant",
                     };
@@ -588,9 +589,11 @@ impl Open {
                         },
                         request_id: snap.saved_id.clone(),
                         stage: env.policy_stage(),
+                        selected_stage: env.stage,
                         application: snap.collection_slug.clone(),
                         masked: masked_dto(&prepared.masked),
                         reason: reason.to_owned(),
+                        host_allowed,
                         doc: snap.saved_id.is_some().then(|| snap.request.clone()),
                         binding: binding.clone(),
                         session_key: key,

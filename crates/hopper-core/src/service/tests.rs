@@ -879,6 +879,14 @@ async fn auto_grant_with_an_unlisted_host_asks() {
         .unwrap();
     let (asked, res) = h.agent_send_answered(&id, ApprovalDecision::Deny).await;
     assert!(asked.reason.contains("allowed hosts"), "{}", asked.reason);
+    assert!(!asked.host_allowed);
+    assert!(h.svc.request_get(&id).await.unwrap().grant_suspended);
+    assert_eq!(
+        h.svc.agent_grants_list().await.unwrap()[0]
+            .pause_reason
+            .as_deref(),
+        Some("Host not allowed")
+    );
     assert_eq!(err_code(res), "not_approved");
 }
 
@@ -3746,4 +3754,49 @@ async fn search_routes_finds_a_saved_request_by_its_notes() {
         "{:?}",
         found.hits[0]
     );
+}
+
+#[tokio::test]
+async fn permanent_approvals_survive_switching_stages_without_crossing_them() {
+    let h = H::new().await;
+    h.env("dev", &[]).await;
+    h.env("rc", &[]).await;
+    h.activate("dev").await;
+    let id = h.save("echo", "{{baseUrl}}/echo").await.doc.id;
+    let (_, res) = h
+        .agent_send_answered(&id, ApprovalDecision::AlwaysAllowAny)
+        .await;
+    assert_eq!(res.unwrap()["status"], 200);
+    h.activate("rc").await;
+    assert!(h.svc.request_get(&id).await.unwrap().grant_suspended);
+    let (_, res) = h
+        .agent_send_answered(&id, ApprovalDecision::AlwaysAllow)
+        .await;
+    assert_eq!(res.unwrap()["status"], 200);
+    h.svc.set_approval_timeout(Duration::from_millis(200));
+    for (stage, scope) in [("dev", GrantScope::Any), ("rc", GrantScope::Exact)] {
+        h.activate(stage).await;
+        assert_eq!(h.svc.request_get(&id).await.unwrap().agent_scope, scope);
+        assert_eq!(h.agent_send(&id).await.unwrap()["status"], 200);
+    }
+    h.svc
+        .agent_access_set(
+            std::slice::from_ref(&id),
+            AgentAccess::Blocked,
+            GrantScope::Exact,
+        )
+        .await
+        .unwrap();
+    h.activate("dev").await;
+    assert_eq!(err_code(h.agent_send(&id).await), "denied");
+    h.svc
+        .agent_access_set(
+            std::slice::from_ref(&id),
+            AgentAccess::Ask,
+            GrantScope::Exact,
+        )
+        .await
+        .unwrap();
+    h.activate("rc").await;
+    assert_eq!(err_code(h.agent_send(&id).await), "not_approved");
 }

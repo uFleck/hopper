@@ -81,7 +81,7 @@ export interface RequestDto {
   agentAccess: AgentAccess;
   /** Scope of the stored grant; `exact` when there is none. */
   agentScope: GrantScope;
-  /** The grant was suspended because the agent edited the request: show "Changed by the agent, review and re-allow". */
+  /** Auto is paused for this request or its current destination. */
   grantSuspended: boolean;
   /** The file is from a newer Hopper: show it, never save it. */
   readOnly: boolean;
@@ -437,6 +437,7 @@ export interface ApprovalRequest {
   request: MaskedRequest;
   /** Why it asks, e.g. "no grant", "grant suspended: changed by the agent", "inline request". */
   reason: string;
+  hostAllowed: boolean;
   createdAt: string;
   /** The prompt ignores input until this many ms after it appeared (keystroke-capture guard). */
   armAfterMs: number;
@@ -492,6 +493,7 @@ export interface GrantDto {
   access: AgentAccess;
   scope: GrantScope;
   suspended: boolean;
+  pauseReason: string | null;
 }
 
 export interface McpStatus {

@@ -859,6 +859,7 @@ pub struct ApprovalRequest {
     pub application: String,
     pub request: MaskedRequest,
     pub reason: String,
+    pub host_allowed: bool,
     pub created_at: String,
     pub arm_after_ms: u64,
 }
@@ -945,6 +946,7 @@ pub struct GrantDto {
     pub access: AgentAccess,
     pub scope: GrantScope,
     pub suspended: bool,
+    pub pause_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1080,6 +1082,7 @@ pub fn samples() -> Vec<(&'static str, Value)> {
         application: "api".into(),
         request: masked.clone(),
         reason: "no grant".into(),
+        host_allowed: true,
         created_at: "2026-01-01T00:00:00Z".into(),
         arm_after_ms: 500,
     };
@@ -1529,6 +1532,7 @@ pub fn samples() -> Vec<(&'static str, Value)> {
                 access: AgentAccess::Auto,
                 scope: GrantScope::Params,
                 suspended: true,
+                pause_reason: Some("Request changed".into()),
             }),
         ),
         (

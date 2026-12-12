@@ -312,12 +312,13 @@ fn mcp_port_round_trip() {
 fn grants_round_trip_and_clear() {
     let (_root, ud) = open();
     let ws = ud.workspace("ws-1").unwrap();
-    assert!(ws.grants().unwrap().is_empty());
+    assert!(ws.grants_for(None).unwrap().is_empty());
 
     let auto = grant(AgentAccess::Auto);
-    ws.set_grant("01JBX7Q4", auto.clone()).unwrap();
-    ws.set_grant("req_b", grant(AgentAccess::Blocked)).unwrap();
-    let all = ws.grants().unwrap();
+    ws.set_grant_for("01JBX7Q4", None, auto.clone()).unwrap();
+    ws.set_grant_for("req_b", None, grant(AgentAccess::Blocked))
+        .unwrap();
+    let all = ws.grants_for(None).unwrap();
     assert_eq!(all.len(), 2);
     assert_eq!(all["01JBX7Q4"], auto);
 
@@ -325,12 +326,16 @@ fn grants_round_trip_and_clear() {
     ws.clear_grant("never-set").unwrap();
     let reopened = reopen(&ud).workspace("ws-1").unwrap();
     assert_eq!(
-        reopened.grants().unwrap().keys().collect::<Vec<_>>(),
+        reopened
+            .grants_for(None)
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
         vec!["01JBX7Q4"]
     );
 
     let other = ud.workspace("ws-2").unwrap();
-    assert!(other.grants().unwrap().is_empty());
+    assert!(other.grants_for(None).unwrap().is_empty());
 }
 
 #[test]
@@ -345,12 +350,19 @@ fn grants_written_before_scopes_load_as_exact_and_scopes_round_trip() {
         r#"{"req-old":{"access":"auto","fingerprint":"sha256:abc","binding":"b"}}"#,
     )
     .unwrap();
-    assert_eq!(ws.grants().unwrap()["req-old"].scope, GrantScope::Exact);
+    assert_eq!(
+        ws.grants_for(None).unwrap()["req-old"].scope,
+        GrantScope::Exact
+    );
 
     let mut params = grant(AgentAccess::Auto);
     params.scope = GrantScope::Params;
-    ws.set_grant("req-params", params).unwrap();
-    let reopened = reopen(&ud).workspace("ws-1").unwrap().grants().unwrap();
+    ws.set_grant_for("req-params", None, params).unwrap();
+    let reopened = reopen(&ud)
+        .workspace("ws-1")
+        .unwrap()
+        .grants_for(None)
+        .unwrap();
     assert_eq!(reopened["req-old"].scope, GrantScope::Exact);
     assert_eq!(reopened["req-params"].scope, GrantScope::Params);
     // Exact grants keep the old shape, so an older Hopper still reads them.
@@ -727,7 +739,8 @@ fn rejects_unsafe_keys_everywhere_and_writes_nothing() {
     for bad in bad_keys() {
         assert!(ud.workspace(&bad).is_err(), "workspace {bad:?}");
         assert!(
-            ws.set_grant(&bad, grant(AgentAccess::Auto)).is_err(),
+            ws.set_grant_for(&bad, None, grant(AgentAccess::Auto))
+                .is_err(),
             "grant {bad:?}"
         );
         assert!(ws.clear_grant(&bad).is_err(), "clear {bad:?}");
@@ -783,7 +796,7 @@ fn corrupt_grants_state_and_env_rules_recover() {
     fs::write(dir.join("state.json"), "[1,").unwrap();
     fs::write(dir.join("env_rules.json"), "{").unwrap();
 
-    assert!(ws.grants().unwrap().is_empty());
+    assert!(ws.grants_for(None).unwrap().is_empty());
     assert_eq!(ws.state(), WsState::default());
     assert!(
         ws.env_rules("staging").is_err(),
@@ -792,8 +805,9 @@ fn corrupt_grants_state_and_env_rules_recover() {
     assert!(dir.join("env_rules.json").exists(), "left in place");
     assert_eq!(corrupt_copies(&dir, "grants.json").len(), 1);
 
-    ws.set_grant("req-1", grant(AgentAccess::Auto)).unwrap();
-    assert_eq!(ws.grants().unwrap().len(), 1);
+    ws.set_grant_for("req-1", None, grant(AgentAccess::Auto))
+        .unwrap();
+    assert_eq!(ws.grants_for(None).unwrap().len(), 1);
 }
 
 #[test]
@@ -913,4 +927,34 @@ fn quarantine_keeps_every_copy_up_to_three_newest() {
         .map(|p| fs::read_to_string(p).unwrap())
         .collect();
     assert_eq!(contents, written[2..].to_vec());
+}
+
+#[test]
+fn stage_grants_keep_legacy_bindings_and_revoke_all_after_restart() {
+    use crate::format::Stage;
+    let (_root, ud) = open();
+    let ws = ud.workspace("ws-1").unwrap();
+    fs::create_dir_all(ws.dir()).unwrap();
+    fs::write(
+        ws.dir().join("grants.json"),
+        r#"{"req":{"access":"auto","scope":"any","fingerprint":"abc","binding":"legacy-dev"}}"#,
+    )
+    .unwrap();
+    let mut rc = grant(AgentAccess::Auto);
+    rc.binding = "rc".into();
+    ws.set_grant_for("req", Some(Stage::Rc), rc.clone())
+        .unwrap();
+    let ws = reopen(&ud).workspace("ws-1").unwrap();
+    assert!(ws.grants_for(Some(Stage::Dev)).unwrap()["req"].binding_matches("legacy-dev"));
+    assert_eq!(ws.grants_for(Some(Stage::Rc)).unwrap()["req"], rc);
+    let mut dev = grant(AgentAccess::Auto);
+    dev.binding = "updated-dev".into();
+    ws.set_grant_for("req", Some(Stage::Dev), dev.clone())
+        .unwrap();
+    ws.set_grant_for("req", Some(Stage::Rc), rc).unwrap();
+    assert_eq!(ws.grants_for(Some(Stage::Dev)).unwrap()["req"], dev);
+    ws.clear_grant("req").unwrap();
+    for stage in Stage::ALL {
+        assert!(ws.grants_for(Some(stage)).unwrap().is_empty());
+    }
 }

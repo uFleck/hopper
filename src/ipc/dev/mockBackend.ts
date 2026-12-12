@@ -450,7 +450,7 @@ const handlers: Handlers = {
   agent_grants_list: () =>
     [...s.requests.values()]
       .filter((r) => r.agentAccess !== "ask" || r.grantSuspended)
-      .map((r) => ({ requestId: r.doc.id, requestName: r.doc.name, access: r.agentAccess, scope: r.agentScope, suspended: r.grantSuspended })),
+      .map((r) => ({ requestId: r.doc.id, requestName: r.doc.name, access: r.grantSuspended ? "auto" : r.agentAccess, scope: r.agentScope, suspended: r.grantSuspended, pauseReason: r.grantSuspended ? "Request changed" : null })),
   agent_env_rules_set: ({ env, deny, safeReads, patterns }) => {
     const e = s.envs.find((x) => x.stage === env);
     if (!e) throw err("not_found", `No stage ${env}.`);
@@ -567,7 +567,7 @@ export const hopperMock = {
         headers: [["Authorization", "Bearer \u2022\u2022\u2022\u2022"], ["Content-Type", "application/json"]],
         bodyPreview: '{ "notify": true }',
       },
-      reason: "grant suspended: changed by the agent", createdAt: new Date().toISOString(), armAfterMs: 500, ...over,
+      reason: "grant suspended: changed by the agent", hostAllowed: true, createdAt: new Date().toISOString(), armAfterMs: 500, ...over,
     };
     s.approvals.push(a);
     bus.emit("agent://approval-request", a);

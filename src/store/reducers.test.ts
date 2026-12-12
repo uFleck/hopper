@@ -99,6 +99,13 @@ describe("draftMeetsDisk", () => {
     const d = draftFromDto(dto());
     expect(draftMeetsDisk(d, dto())).toBe(d);
   });
+  it("refreshes stage permissions without losing local edits", () => {
+    const d = applyEdit(draftFromDto(dto()), { name: "Mine" });
+    const next = draftMeetsDisk(d, dto({ agentAccess: "auto", agentScope: "any" }));
+    expect(next.base.agentScope).toBe("any");
+    expect(next.doc.name).toBe("Mine");
+    expect(next.dirty).toBe(true);
+  });
   it("clean draft reloads silently", () => {
     const d = draftFromDto(dto());
     const next = draftMeetsDisk(d, dto({ revision: "v2", doc: { ...dto().doc, name: "New" } }));

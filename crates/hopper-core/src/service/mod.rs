@@ -240,8 +240,8 @@ impl Binder {
         }
     }
 
-    /// Empty when the destination cannot be resolved (unresolved variables):
-    /// an empty binding never matches an `Auto` grant.
+    /// A missing or unlisted host cannot use Auto. Show it as paused anywhere
+    /// that displays access, even when an older grant matches the URL.
     pub(crate) fn binding(
         &self,
         application: &str,
@@ -249,6 +249,17 @@ impl Binder {
         folders: &[&format::Folder],
         req: &Request,
     ) -> String {
+        let (binding, listed) = self.destination(application, collection, folders, req);
+        if listed { binding } else { String::new() }
+    }
+
+    fn destination(
+        &self,
+        application: &str,
+        collection: &format::Collection,
+        folders: &[&format::Folder],
+        req: &Request,
+    ) -> (String, bool) {
         let env = self.env_for(application);
         let overrides = BTreeMap::new();
         let layers = prepare::Layers {
@@ -268,17 +279,15 @@ impl Binder {
         };
         let t = prepare::mask_template(&req.url, &layers);
         if !t.unresolved.is_empty() {
-            return String::new();
+            return (String::new(), false);
         }
         let Some(host) = crate::policy::host_of(&t.text) else {
-            return String::new();
+            return (String::new(), false);
         };
-        send::binding_hash(
-            &host,
-            &prepare::allowed_hosts(&env.section),
-            collection,
-            folders,
-            env.stage_name(),
+        let allowed = prepare::allowed_hosts(&env.section);
+        (
+            send::binding_hash(&host, &allowed, collection, folders, env.stage_name()),
+            crate::policy::host_allowed(&host, &allowed),
         )
     }
 
@@ -344,7 +353,7 @@ pub(crate) fn access_state(
                 AgentAccess::Ask => (AgentAccess::Ask, false),
                 AgentAccess::Auto if stale => (AgentAccess::Ask, true),
                 AgentAccess::Auto => (AgentAccess::Auto, false),
-                AgentAccess::Blocked => (AgentAccess::Blocked, stale),
+                AgentAccess::Blocked => (AgentAccess::Blocked, false),
             }
         }
     }
@@ -354,6 +363,7 @@ pub(crate) fn access_state(
 /// binding) and re-binds it to the new state. A grant that was already
 /// suspended stays suspended: saving is consent to the edit, not to the agent's.
 fn rebind_grant(
+    stage: Option<Stage>,
     data: &WorkspaceData,
     before: &BTreeMap<String, Grant>,
     id: &str,
@@ -366,7 +376,7 @@ fn rebind_grant(
     {
         let rebound = Grant::new(g.access, g.scope, new.0, new.1);
         if rebound != *g {
-            data.set_grant(&canon(id), rebound)?;
+            data.set_grant_for(&canon(id), stage, rebound)?;
         }
     }
     Ok(())
@@ -620,11 +630,12 @@ impl Open {
     }
 
     pub(crate) fn refresh_index(&self) {
-        let grants = self.data.grants().unwrap_or_default();
+        let seed = self.seed();
+        let grants = self.data.grants_for(seed.active).unwrap_or_default();
         let items = {
             let store = lock(&self.store);
             let tree = store.snapshot();
-            let bindings = self.seed().bind(tree).map(tree);
+            let bindings = seed.bind(tree).map(tree);
             saved_items(tree, &grants, &bindings)
         };
         lock(&self.index).set_saved(items);
@@ -1202,8 +1213,13 @@ impl AppService {
             let o = open.clone();
             blocking(move || {
                 let tree = lock(&o.store).snapshot().clone();
-                let bindings = o.seed().bind(&tree).map(&tree);
-                (tree, data.grants().unwrap_or_default(), bindings)
+                let seed = o.seed();
+                let bindings = seed.bind(&tree).map(&tree);
+                (
+                    tree,
+                    data.grants_for(seed.active).unwrap_or_default(),
+                    bindings,
+                )
             })
             .await?
         };
@@ -1300,7 +1316,7 @@ impl AppService {
         let open = self.open()?;
         let (id, data, seed) = (id.to_owned(), open.data.clone(), open.seed());
         open.with_store(move |s| {
-            let grants = data.grants()?;
+            let grants = data.grants_for(seed.active)?;
             let r = s
                 .find_request(&id)
                 .ok_or_else(|| HopperError::not_found(format!("request {id}")))?;
@@ -1327,7 +1343,7 @@ impl AppService {
                     let r = s.create_request(&collection, &folder, doc.into_request())?;
                     let id = r.request.doc.id.clone();
                     let _ = r;
-                    let grants = data.grants()?;
+                    let grants = data.grants_for(seed.active)?;
                     let r = s
                         .find_request(&id)
                         .ok_or_else(|| HopperError::not_found("request"))?;
@@ -1348,7 +1364,7 @@ impl AppService {
                             .collect::<Vec<_>>(),
                     )
                 };
-                let grants_before = data.grants()?;
+                let grants_before = data.grants_for(seed.active)?;
                 s.update_request(&id, expected.as_deref(), |req| doc.apply_to(req))?;
                 if at_collection != collection || at_folder != folder {
                     s.move_request(&id, &collection, &folder)?;
@@ -1360,13 +1376,14 @@ impl AppService {
                     (r.request.doc.clone(), seed.bind(s.snapshot()).for_ref(&r))
                 };
                 rebind_grant(
+                    seed.active,
                     &data,
                     &grants_before,
                     &id,
                     (&old_doc, &old_binding),
                     (&new_doc, new_binding),
                 )?;
-                let grants = data.grants()?;
+                let grants = data.grants_for(seed.active)?;
                 let r = s
                     .find_request(&id)
                     .ok_or_else(|| HopperError::not_found(format!("request {id}")))?;
@@ -1403,7 +1420,7 @@ impl AppService {
         let dto = open
             .with_store(move |s| -> Result<RequestDto, HopperError> {
                 let id = s.restore_from_trash(&trash, &token)?.request.doc.id.clone();
-                let grants = data.grants()?;
+                let grants = data.grants_for(seed.active)?;
                 let r = s
                     .find_request(&id)
                     .ok_or_else(|| HopperError::not_found("request"))?;
@@ -1437,7 +1454,7 @@ impl AppService {
                         .ok_or_else(|| HopperError::not_found(format!("request {id}")))?;
                     (r.request.doc.clone(), seed.bind(s.snapshot()).for_ref(&r))
                 };
-                let grants_before = data.grants()?;
+                let grants_before = data.grants_for(seed.active)?;
                 s.move_request(&id, &c, &f)?;
                 let new_binding = {
                     let r = s
@@ -1446,13 +1463,14 @@ impl AppService {
                     seed.bind(s.snapshot()).for_ref(&r)
                 };
                 rebind_grant(
+                    seed.active,
                     &data,
                     &grants_before,
                     &id,
                     (&doc, &old_binding),
                     (&doc, new_binding),
                 )?;
-                let grants = data.grants()?;
+                let grants = data.grants_for(seed.active)?;
                 let r = s
                     .find_request(&id)
                     .ok_or_else(|| HopperError::not_found("request"))?;
@@ -1490,7 +1508,7 @@ impl AppService {
                     .doc
                     .id
                     .clone();
-                let grants = data.grants()?;
+                let grants = data.grants_for(seed.active)?;
                 let r = s
                     .find_request(&new_id)
                     .ok_or_else(|| HopperError::not_found("request"))?;
@@ -2194,7 +2212,11 @@ impl AppService {
                 };
                 match access {
                     AgentAccess::Ask => data.clear_grant(&canon(id))?,
-                    _ => data.set_grant(&canon(id), Grant::new(access, scope, &doc, binding))?,
+                    _ => data.set_grant_for(
+                        &canon(id),
+                        seed.active,
+                        Grant::new(access, scope, &doc, binding),
+                    )?,
                 }
             }
             Ok(())
@@ -2211,27 +2233,38 @@ impl AppService {
         let data = open.data.clone();
         let seed = open.seed();
         open.with_store(move |s| -> Result<Vec<GrantDto>, HopperError> {
-            let grants = data.grants()?;
-            let bindings = seed.bind(s.snapshot()).map(s.snapshot());
+            let grants = data.grants_for(seed.active)?;
+            let binder = seed.bind(s.snapshot());
             let mut out = Vec::new();
             for c in &s.snapshot().collections {
-                walk(&c.children, &mut Vec::new(), &mut |req, _p, _f| {
+                walk_docs(&c.children, &mut Vec::new(), &mut |req, folders| {
                     let doc = &req.doc;
                     if let Some(g) = grants.get(&canon(&doc.id))
                         && g.access != AgentAccess::Ask
                     {
-                        let (_, suspended) = access_state(
-                            &grants,
-                            &doc.id,
-                            doc,
-                            bindings.get(&canon(&doc.id)).map_or("", String::as_str),
-                        );
+                        let folders = folders.iter().map(|f| &f.doc).collect::<Vec<_>>();
+                        let (binding, listed) =
+                            binder.destination(&c.slug, &c.collection.doc, &folders, doc);
+                        let pause_reason = if g.access != AgentAccess::Auto {
+                            None
+                        } else if binding.is_empty() {
+                            Some("Unresolved URL")
+                        } else if !listed {
+                            Some("Host not allowed")
+                        } else if !g.binding_matches(&binding) {
+                            Some("Different environment, host or inherited settings")
+                        } else if !g.content_matches(doc) {
+                            Some("Request changed")
+                        } else {
+                            None
+                        };
                         out.push(GrantDto {
                             request_id: canon(&doc.id),
                             request_name: doc.name.clone(),
                             access: g.access,
                             scope: g.scope,
-                            suspended,
+                            suspended: pause_reason.is_some(),
+                            pause_reason: pause_reason.map(str::to_owned),
                         });
                     }
                 });

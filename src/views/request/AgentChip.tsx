@@ -32,8 +32,8 @@ export function AgentChip({ requestId, access, scope, suspended, disabled }: Age
   }));
   return (
     <Menu
-      ariaLabel={suspended ? "Agent access: changed by the agent, review and re-allow" : `Agent access: ${m.label}`}
-      data-tip={locked && !requestId ? "Save the request first to set what the agent may do with it" : suspended ? "Changed by the agent, review and re-allow" : `Agent access: ${m.label}. ${m.hint}${m.risk ? `. ${m.risk}` : ""}`}
+      ariaLabel={suspended ? "Agent access: grant paused, review this environment and request" : `Agent access: ${m.label}`}
+      data-tip={locked && !requestId ? "Save the request first to set what the agent may do with it" : suspended ? "Grant paused. Review the request and environment." : `Agent access: ${m.label}. ${m.hint}${m.risk ? `. ${m.risk}` : ""}`}
       triggerClassName={cx("rv-agent", suspended ? "tone-warn is-suspended" : `tone-${m.tone}`)}
       disabled={locked}
       items={items}
