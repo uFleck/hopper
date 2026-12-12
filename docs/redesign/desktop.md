@@ -64,3 +64,14 @@ The app now opens a resizable desktop window. The library keeps the current coll
 The illustration lives in [PrismScene](../../src/components/PrismScene.tsx). The editor replaces the library and gives the request and response independently scrollable panes. Drag the separator, focus it and use the arrow keys, or double-click to reset. Below 861 pixels the panes stack.
 
 An independent, non-activating widget groups agent responses and newly saved requests while the desktop is in the background. Its latest item opens the matching run or request. The existing edge handle is opt-in for new users. Approval decisions stay in the desktop window.
+
+## The window frame
+
+The window is frameless and Windows 11 still rounds and shadows it. The header is the title bar: the brand, the workspace and the actions sit on it, pressing anywhere that is not a control drags the window, and a double click maximizes or restores it. It ends with Minimize, Maximize and Close drawn with the same icons, radius and hover tint as the buttons beside them, in `src/components/WindowControls.tsx`.
+
+| Before | After | Why |
+| --- | --- | --- |
+| A native caption above the app header | One bar for both | The caption was the only strip of the window that could not follow the theme, and it cost 32 pixels of height for a second row of the same words. |
+| Two sets of minimize, maximize and close | One set, at the end of the header, reached by the pointer or the keyboard | The OS buttons were grey and in their own band; these keep the app's focus ring and tooltips. |
+| The panel started 32 pixels lower | The first pixel is the app | Nothing above the content but the window edge. |
+

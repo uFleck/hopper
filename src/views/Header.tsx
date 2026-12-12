@@ -1,4 +1,5 @@
 import { Mascot } from "../components/Mascot";
+import WindowControls from "../components/WindowControls";
 import { useMascot } from "../components/useMascot";
 import { closeWorkspace, openRun, openSheet, selectActiveEnv, setActiveEnv, useStore } from "../store";
 import { Icon } from "../ui";
@@ -32,13 +33,13 @@ export default function Header() {
   ];
 
   return (
-    <header className="panel-header hdr">
-      <span className="hdr-mark">
+    <header className="panel-header hdr" data-tauri-drag-region="">
+      <span className="hdr-mark" data-tauri-drag-region="">
         <Mascot state={mascot} />
       </span>
-      <div className="panel-title">
-        <span className="hdr-brand">Hopper</span>
-        <span className="workspace-name">{workspace?.name ?? (ready ? "No workspace" : "Loading")}</span>
+      <div className="panel-title" data-tauri-drag-region="">
+        <span className="hdr-brand" data-tauri-drag-region="">Hopper</span>
+        <span className="workspace-name" data-tauri-drag-region="">{workspace?.name ?? (ready ? "No workspace" : "Loading")}</span>
       </div>
       <UpdateButton />
       {hasWorkspace && latest && <button type="button" className="latest" onClick={() => void openRun(latest)} data-tip={latest.name} aria-label="Latest response">
@@ -57,6 +58,7 @@ export default function Header() {
           </span>
         )}
       />
+      <WindowControls />
     </header>
   );
 }
