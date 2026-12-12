@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::policy::{EnvRules, Grant};
+use crate::format::Stage;
+use crate::policy::{AgentAccess, EnvRules, Grant};
 
 use super::{History, UserDataError, check_key, io_at, lock, name_key, read_json, write_json};
 
@@ -42,29 +43,83 @@ pub struct WsState {
     pub pinned: Vec<String>,
 }
 
+// Keep the most recent grant at the top level so pre-stage files still load.
+// A legacy grant has no stage label. Its binding still has to match exactly.
+#[derive(Serialize, Deserialize)]
+struct StoredGrant {
+    #[serde(flatten)]
+    latest: Grant,
+    #[serde(default)]
+    stage: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    previous: BTreeMap<String, Grant>,
+}
+
+impl StoredGrant {
+    fn for_stage(mut self, stage: &str) -> Grant {
+        if self.latest.access == AgentAccess::Blocked || self.stage.as_deref() == Some(stage) {
+            return self.latest;
+        }
+        // A different stage's binding is always suspended. Keep it visible for review.
+        self.previous
+            .remove(stage)
+            .or_else(|| self.previous.remove("legacy"))
+            .unwrap_or(self.latest)
+    }
+}
+
 impl WorkspaceData {
     pub(super) fn new(dir: PathBuf, lock: Arc<Mutex<()>>) -> Self {
         Self { dir, lock }
     }
 
-    /// Grants keyed by request id. Corrupt file gives an empty map.
-    pub fn grants(&self) -> Result<BTreeMap<String, Grant>, UserDataError> {
+    pub fn grants_for(
+        &self,
+        stage: Option<Stage>,
+    ) -> Result<BTreeMap<String, Grant>, UserDataError> {
         let _g = lock(&self.lock);
-        read_json(&self.dir.join(GRANTS_FILE))
+        let grants: BTreeMap<String, StoredGrant> = read_json(&self.dir.join(GRANTS_FILE))?;
+        let key = stage.map_or("", Stage::as_str);
+        Ok(grants
+            .into_iter()
+            .map(|(id, record)| (id, record.for_stage(key)))
+            .collect())
     }
 
-    pub fn set_grant(&self, request_id: &str, g: Grant) -> Result<(), UserDataError> {
+    pub fn set_grant_for(
+        &self,
+        request_id: &str,
+        stage: Option<Stage>,
+        g: Grant,
+    ) -> Result<(), UserDataError> {
         check_key("request id", request_id)?;
         let _g = lock(&self.lock);
-        let mut grants: BTreeMap<String, Grant> = read_json(&self.dir.join(GRANTS_FILE))?;
-        grants.insert(request_id.to_owned(), g);
+        let mut grants: BTreeMap<String, StoredGrant> = read_json(&self.dir.join(GRANTS_FILE))?;
+        let key = stage.map_or("", Stage::as_str).to_owned();
+        let mut previous = BTreeMap::new();
+        if g.access == AgentAccess::Auto
+            && let Some(old) = grants.remove(request_id)
+            && old.latest.access == AgentAccess::Auto
+        {
+            previous = old.previous;
+            previous.insert(old.stage.unwrap_or_else(|| "legacy".into()), old.latest);
+            previous.remove(&key);
+        }
+        grants.insert(
+            request_id.to_owned(),
+            StoredGrant {
+                latest: g,
+                stage: Some(key),
+                previous,
+            },
+        );
         write_json(&self.dir, GRANTS_FILE, &grants)
     }
 
     pub fn clear_grant(&self, request_id: &str) -> Result<(), UserDataError> {
         check_key("request id", request_id)?;
         let _g = lock(&self.lock);
-        let mut grants: BTreeMap<String, Grant> = read_json(&self.dir.join(GRANTS_FILE))?;
+        let mut grants: BTreeMap<String, StoredGrant> = read_json(&self.dir.join(GRANTS_FILE))?;
         if grants.remove(request_id).is_some() {
             write_json(&self.dir, GRANTS_FILE, &grants)?;
         }

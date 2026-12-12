@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import type { AgentAccess, HopperError } from "../../ipc";
+import type { HopperError } from "../../ipc";
 import { Button, Icon, cx } from "../../ui";
-import { keepMine, reloadDraft, saveRequest, setAgentAccess, type DraftState } from "../../store";
+import { keepMine, openAgentSheet, reloadDraft, saveRequest, type DraftState } from "../../store";
 
 function Banner({ tone, icon, children, actions }: { tone: "warn" | "err" | "info"; icon: string; children: ReactNode; actions?: ReactNode }) {
   return (
@@ -24,7 +24,6 @@ const ReloadKeep = () => (
 export function Banners({ draft }: { draft: DraftState }) {
   const err: HopperError | null = draft.saveError;
   const saved = draft.base.revision !== null && !!draft.doc.id;
-  const reallow = (a: AgentAccess) => void setAgentAccess([draft.doc.id], a);
   return (
     <>
       {draft.base.readOnly && (
@@ -60,15 +59,9 @@ export function Banners({ draft }: { draft: DraftState }) {
         <Banner
           tone="warn"
           icon="robot"
-          actions={
-            <>
-              <Button size="sm" onClick={() => reallow("auto")}>Re-allow Auto</Button>
-              <Button size="sm" onClick={() => reallow("ask")}>Ask each time</Button>
-              <Button size="sm" onClick={() => reallow("blocked")}>Block</Button>
-            </>
-          }
+          actions={<Button size="sm" onClick={() => openAgentSheet("grants")}>Review grants</Button>}
         >
-          <strong>Changed by the agent, review and re-allow.</strong> Its access was paused until you look at what changed.
+          <strong>Auto is paused here.</strong> Check the request, the active environment and its allowed hosts.
         </Banner>
       )}
     </>
