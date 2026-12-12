@@ -98,7 +98,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "hopper_list_requests",
-            "List saved requests by collection, folder or query. Each item carries a short notes preview; use it to find a request by its prose description, then hopper_get_request for the full text.",
+            "Start here. Search saved notes, names and URLs with a distinctive keyword and limit 3. Check each notes preview and reuse the matching id with hopper_send_request. Fetch full details only if needed.",
             schema(
                 json!({"collection": s("Collection slug"), "folder": strings("Folder slugs from the collection root"), "query": s("Filter text (name, URL or notes)"), "limit": n("Max items")}),
                 &[],
@@ -121,7 +121,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "hopper_create_request",
-            "Create a saved request, from `fromOperation` (preferred) or explicit `request` fields. Returns id and path. Refuses when a saved request already has the same method and URL: send that one with `id` and `overrides` instead, unless `force` is true.",
+            "Search hopper_list_requests by purpose first. Only create a missing reusable request, from `fromOperation` (preferred) or explicit `request` fields. Returns id and path. Refuses when a saved request already has the same method and URL: send that one with `id` and `overrides` instead, unless `force` is true.",
             schema(
                 json!({"collection": s("Collection slug"), "folder": strings("Folder slugs"),
                     "fromOperation": {"type": "object", "properties": {"spec": {"type": "string"}, "key": {"type": "string"}}, "required": ["spec", "key"]},
@@ -343,7 +343,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "hopper_send_request",
-            "Send a saved request (`id`) or an inline `request` in an environment. To change a value for one send, pass `overrides` with the saved `id`; variables used in the request URL cannot be overridden — change the URL in the request instead. May wait for the user's approval in the panel. Returns status, redacted headers, timing, size, a body cut at 30,000 chars (`bodyTruncated` says so) and a `responseId`. Cheapest when you need one fact: pass `fields: [\"status\"]`, or `fields` with `path` (a JSON pointer such as /data/id) to get just that value. A body over 1 MiB is also saved whole (redacted) to `bodyFile`; read it with a script instead of paging.",
+            "Prefer the saved id found via hopper_list_requests. Use an inline request for a one-off when no saved request fits. To change a value for one send, pass `overrides` with the saved `id`; variables used in the request URL cannot be overridden — change the URL in the request instead. May wait for the user's approval in the panel. Returns status, redacted headers, timing, size, a body cut at 30,000 chars (`bodyTruncated` says so) and a `responseId`. Cheapest when you need one fact: pass `fields: [\"status\"]`, or `fields` with `path` (a JSON pointer such as /data/id) to get just that value. A body over 1 MiB is also saved whole (redacted) to `bodyFile`; read it with a script instead of paging.",
             schema(
                 json!({"id": s("Saved request id"),
                     "request": {"type": "object", "properties": inline, "required": ["method", "url"]},
@@ -375,7 +375,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "hopper_open_in_app",
-            "Show a saved request in the Hopper panel so the user sees what you built.",
+            "Open a saved request in the Hopper editor for the user to review.",
             schema(json!({"id": s("Request id")}), &["id"]),
         ),
     ]

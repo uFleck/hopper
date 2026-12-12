@@ -29,7 +29,7 @@ const subscribe = (l: () => void) => {
   return () => void listeners.delete(l);
 };
 
-/** Pinned request ids, oldest first. Shown as lamps on the home screen. */
+/** Pinned request ids, oldest first. Shown first in the catalog. */
 export const usePins = () => useSyncExternalStore(subscribe, () => pins);
 
 export const togglePin = (id: string) => write(pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id]);

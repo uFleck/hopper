@@ -1,11 +1,6 @@
-/* Header: mascot handle, workspace, environment menu, pin, width, menu. Also the shared popover menu. */
+/* Header, workspace and environment controls. */
 
 .hdr { gap: 6px; padding: 0 2px; }
-.hdr-drag { display: inline-grid; flex: none; width: 40px; height: 40px; place-items: center; margin-right: 4px; cursor: grab; user-select: none; }
-.hdr-drag:empty::before { content: ""; width: 6px; height: 18px; background: radial-gradient(circle, var(--text-tertiary) 1px, transparent 1.4px) 0 0 / 6px 6px; }
-.hdr-drag:active { cursor: grabbing; }
-.hdr-drag .mascot { pointer-events: none; }
-
 .hdr .panel-title { display: grid; margin-left: 2px; line-height: 1.2; }
 .hdr-brand { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
 .hdr .workspace-name { color: var(--text-tertiary); font-size: 13px; font-weight: 400; }

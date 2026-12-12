@@ -86,7 +86,7 @@ export function searchRoutes(q: SearchQuery, operations: MockOperation[], saved:
     if (q.collection && r.collection !== q.collection) continue;
     const path = pathOf(r.doc.url);
     const key = r.doc.source?.key ?? "";
-    const ev = evaluate({ path, haystack: [r.doc.name, key] }, p.words);
+    const ev = evaluate({ path, haystack: [r.doc.name, key, r.doc.notes ?? ""] }, p.words);
     if (!ev) continue;
     candidates.push({
       method: r.doc.method,

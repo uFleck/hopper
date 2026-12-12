@@ -57,15 +57,6 @@ function NameForm({ label, placeholder, onSubmit, onCancel }: { label: string; p
   );
 }
 
-function Notice({ tone = "info", children }: { tone?: "info" | "warn"; children: ReactNode }) {
-  return (
-    <p className={`col-notice is-${tone}`}>
-      <Icon name={tone === "warn" ? "warning" : "info"} />
-      <span>{children}</span>
-    </p>
-  );
-}
-
 export default function CollectionsSheet() {
   const open = useStore((s) => s.sheet === "collections");
   if (!open) return null;
@@ -206,7 +197,7 @@ function CollectionsBody() {
             <AccessChip access={n.agentAccess} suspended={n.grantSuspended} />
             <Menu label={`Request ${n.name}`} items={requestItems(n)} trigger={(p) => <MoreButton {...p} label={`Actions for ${n.name}`} />} />
           </div>
-          {n.grantSuspended && <p className="col-suspended" style={{ paddingLeft: depth * 14 + 26 }}>Changed by the agent, review and re-allow</p>}
+          {n.grantSuspended && <p className="col-suspended" style={{ paddingLeft: depth * 14 + 26 }}>Grant paused. Review the request and environment.</p>}
         </li>
       );
     });
@@ -344,7 +335,7 @@ function CollectionsBody() {
           </section>
         )}
 
-        {!shown && flat.length > 0 && <Notice>Agent access (Ask, Auto, Blocked) is user-local. Tick requests to change several at once.</Notice>}
+
 
         {shown ? renderDetail(shown) : tree && tree.collections.length > 0 && <ul className="col-cards">{tree.collections.map(renderRow)}</ul>}
 

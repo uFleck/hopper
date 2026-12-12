@@ -214,15 +214,54 @@ describe("send", () => {
 });
 
 describe("events", () => {
-  it("endpoints an agent adds become unseen notices until the user looks", () => {
-    hopperMock.endpoints({ label: "POST /users" });
-    hopperMock.endpoints({ label: "GET /users/{id}" });
-    expect(state().notices.map((n) => [n.label, n.seen])).toEqual([
-      ["GET /users/{id}", false],
-      ["POST /users", false],
-    ]);
-    A.markNoticesSeen();
-    expect(state().notices.every((n) => n.seen)).toBe(true);
+  it("opens the specific response from an edge click and respects a declined discard", async () => {
+    const row = state().historyAll[1];
+    await A.openNotice({ historyId: row.id });
+    expect(state().draft?.doc.id).toBe(row.requestId);
+    expect(state().runs[state().draft!.runId!].result?.historyId).toBe(row.id);
+    A.editDraft({ notes: "Keep this" });
+    vi.mocked(confirm).mockResolvedValueOnce(false);
+    await A.openNotice({ requestId: state().historyAll[0].requestId });
+    expect(state().draft?.doc.notes).toBe("Keep this");
+  });
+
+  it("scopes note search to the selected collection and keeps it when clearing text", async () => {
+    A.search({ query: "permissions", collection: "another-api" });
+    await A.runSearch();
+    expect(state().search.result?.total).toBe(0);
+    A.clearSearch();
+    expect(state().search.collection).toBe("another-api");
+    A.search({ query: "permissions", collection: "account-api" });
+    await A.runSearch();
+    expect(state().search.result?.hits[0]).toMatchObject({ name: "Get user" });
+  });
+
+  it("finds saved requests by a word unique to their notes", async () => {
+    const result = await invoke("search_routes", { query: "permissions", limit: 3 });
+    expect(result.hits).toContainEqual(expect.objectContaining({ kind: "saved", name: "Get user" }));
+  });
+
+  it("opens a new request from the agent toast", async () => {
+    hopperMock.endpoints({ label: "Create invite", requestId: "01HX0000000000000000000003" });
+    const { toasts } = state();
+    const toast = toasts[toasts.length - 1];
+    expect(toast?.message).toContain("Create invite");
+    toast?.undo?.run();
+    await vi.waitFor(() => expect(state().draft?.doc.name).toBe("Create invite"));
+  });
+
+  it("tracks agent workspace changes and restores the original draft only in its own library", async () => {
+    const original = state().workspace!.path;
+    await A.openRequest("01HX0000000000000000000001");
+    A.editDraft({ notes: "Unfinished notes" });
+    await invoke("workspace_init", { name: "New workspace", path: "C:/Work/new" });
+    await vi.waitFor(() => expect(state().workspace?.name).toBe("New workspace"));
+    expect(state().draft).toBeNull();
+    expect(state().route).toBe("find");
+    await invoke("workspace_open", { path: original });
+    await vi.waitFor(() => expect(state().draft?.doc.notes).toBe("Unfinished notes"));
+    expect(state().route).toBe("request");
+    expect(state().draft?.dirty).toBe(true);
   });
 
   it("approval requests arrive, mascot says approval, respond clears them", async () => {

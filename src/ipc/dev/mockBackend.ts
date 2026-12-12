@@ -39,7 +39,7 @@ import {
   workspace as seedWorkspace,
 } from "./mock/seed";
 import { searchRoutes } from "./mock/search";
-import { cancelRun, err, resolve, simulateSend } from "./mock/send";
+import { cancelRun, err, resolve, sample, simulateSend } from "./mock/send";
 
 type Handlers = { [K in CommandName]: (args: CommandMap[K]["args"]) => CommandMap[K]["result"] | Promise<CommandMap[K]["result"]> };
 
@@ -97,7 +97,7 @@ function fresh() {
 
 function fakeRun(doc: RequestDoc, status: number, ms: number): RunResult {
   const url = doc.url.replace("{{baseUrl}}", "http://localhost:5080");
-  const body = status === 200 ? '{\n  "ok": true\n}' : JSON.stringify({ title: status === 404 ? "Not Found" : "Service Unavailable", status }, null, 2);
+  const body = status === 200 ? sample(doc, url).body : JSON.stringify({ title: status === 404 ? "Not Found" : "Service Unavailable", status }, null, 2);
   return {
     runId: nextId("run"), historyId: nextId("hist"), requestId: doc.id, env: "local", status,
     statusText: status === 200 ? "OK" : status === 404 ? "Not Found" : "Service Unavailable",
@@ -169,7 +169,7 @@ function buildTree(): TreeDto {
   for (const f of s.folders) folderOf(f.split("/"));
   for (const r of s.requests.values()) {
     folderOf(r.folder).push({
-      type: "request", id: r.doc.id, name: r.doc.name, method: r.doc.method, agentAccess: r.agentAccess,
+      type: "request", url: r.doc.url, note: r.doc.notes?.trim().split("\n")[0].slice(0, 180), id: r.doc.id, name: r.doc.name, method: r.doc.method, agentAccess: r.agentAccess,
       grantSuspended: r.grantSuspended, orphaned: !!r.doc.source?.orphaned,
     });
   }
@@ -210,8 +210,8 @@ const handlers: Handlers = {
   workspace_recent: () => clone(recentWorkspaces),
   workspace_known: () => [],
   workspace_discover: () => [
-    { path: "C:\Users\you\Documents\billing-apis", name: "Billing APIs" },
-    { path: "C:\Users\you\Downloads\partner-sandbox", name: "Partner sandbox" },
+    { path: "C:\\Users\\you\\Documents\\billing-apis", name: "Billing APIs" },
+    { path: "C:\\Users\\you\\Downloads\\partner-sandbox", name: "Partner sandbox" },
   ],
   workspace_open: ({ path }) => {
     const known = recentWorkspaces.find((w) => w.path === path);

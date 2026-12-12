@@ -1,22 +1,11 @@
-import { useState, type MouseEvent } from "react";
-import { invoke as tauriInvoke } from "@tauri-apps/api/core";
-import { inTauri } from "../ipc";
 import { Mascot } from "../components/Mascot";
 import { useMascot } from "../components/useMascot";
-import { panelEvent } from "../panel/control";
-import { closeWorkspace, openSheet, selectActiveEnv, setActiveEnv, useStore } from "../store";
-import { Icon, IconButton } from "../ui";
+import { closeWorkspace, openRun, openSheet, selectActiveEnv, setActiveEnv, useStore } from "../store";
+import { Icon } from "../ui";
 import { EnvPicker } from "./EnvPicker";
 import { Menu, type MenuItem } from "./find/Menu";
 import UpdateButton from "./UpdateButton";
 import "../styles/header.css";
-
-/** The leading grip is the drag handle: the backend runs the OS move loop, then snaps the panel to the nearest screen edge. */
-function startDrag(e: MouseEvent) {
-  if (e.button !== 0 || !inTauri()) return;
-  e.preventDefault();
-  void tauriInvoke("panel_drag");
-}
 
 export default function Header() {
   const workspace = useStore((s) => s.workspace);
@@ -25,7 +14,7 @@ export default function Header() {
   const hasWorkspace = !!workspace;
   const active = useStore(selectActiveEnv);
   const mascot = useMascot();
-  const [pinned, setPinned] = useState(false);
+  const latest = useStore((s) => s.route === "find" ? s.historyAll[0] : undefined);
 
   const menu: MenuItem[] = [
     { key: "collections", label: "Collections", icon: "folders", onSelect: () => openSheet("collections") },
@@ -44,7 +33,7 @@ export default function Header() {
 
   return (
     <header className="panel-header hdr">
-      <span className="hdr-drag" onMouseDown={startDrag}>
+      <span className="hdr-mark">
         <Mascot state={mascot} />
       </span>
       <div className="panel-title">
@@ -52,17 +41,10 @@ export default function Header() {
         <span className="workspace-name">{workspace?.name ?? (ready ? "No workspace" : "Loading")}</span>
       </div>
       <UpdateButton />
+      {hasWorkspace && latest && <button type="button" className="latest" onClick={() => void openRun(latest)} data-tip={latest.name} aria-label="Latest response">
+        <Icon name="pulse" /><span>Latest response</span>
+      </button>}
       {hasWorkspace && <EnvPicker />}
-      <IconButton
-        icon="push-pin"
-        label={pinned ? "Unpin panel" : "Pin panel open"}
-        active={pinned}
-        onClick={() => {
-          setPinned((p) => !p);
-          panelEvent("toggle-pin");
-        }}
-      />
-      <IconButton icon="minus" label="Minimize to Hopper" onClick={() => panelEvent("dismiss")} />
       <Menu
         label="Menu"
         items={hasWorkspace ? menu : menu.filter((m) => m.key === "agent" || m.key === "settings")}

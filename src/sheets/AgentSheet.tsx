@@ -8,7 +8,7 @@ import { GrantsTab } from "./agent/GrantsTab";
 
 export default function AgentSheet() {
   const initialTab = useStore((s) => s.agentTab);
-  const [tab, setTab] = useState<AgentTab>(initialTab ?? "activity");
+  const [tab, setTab] = useState<AgentTab>(initialTab ?? "grants");
   const approvals = useStore((s) => s.approvals);
   const grantsHint = useStore((s) => s.activity.length);
 
@@ -19,9 +19,9 @@ export default function AgentSheet() {
         value={tab}
         onChange={setTab}
         tabs={[
+          { value: "grants", label: "Grants" },
           { value: "activity", label: "Activity", badge: grantsHint || undefined },
           { value: "approvals", label: "Approvals", badge: approvals.length || undefined },
-          { value: "grants", label: "Grants" },
           { value: "connect", label: "Connect" },
         ]}
       />

@@ -117,6 +117,8 @@ export type TreeNode =
   | { type: "folder"; slug: string; name: string; children: TreeNode[] }
   | {
       type: "request";
+      url?: string;
+      note?: string;
       id: string;
       name: string;
       method: Method;
@@ -642,6 +644,8 @@ export interface EventMap {
   "run://progress": { runId: string; phase: "preparing" | "sending" | "receiving" | "done" };
   "secrets://status": { stage: Stage; application: string };
   "agent://activity": ActivityEntry;
+  "agent://sent": { historyId: string; name: string; status: number };
+  "panel://open-notice": { historyId?: string | null; requestId?: string | null };
   "agent://endpoints-added": EndpointsAdded;
   "agent://approval-request": ApprovalRequest;
   "agent://approval-resolved": { id: string };

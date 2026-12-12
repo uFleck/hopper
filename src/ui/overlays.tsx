@@ -55,16 +55,47 @@ export interface SheetProps {
   actions?: ReactNode;
 }
 
+function DotWave() {
+  const visible = useStore((s) => s.settings?.showMascot ?? true);
+  if (!visible) return null;
+  return (
+    <svg className="sheet-wave" aria-hidden="true" viewBox="0 0 240 60">
+      {Array.from({ length: 9 }, (_, i) => (
+        <path key={i} fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray=".1 6" strokeLinecap="round"
+          opacity={1 - i * .09} style={{ animationDelay: `-${i * .23}s` }}
+          d={`M0 ${18 + i * 3} Q45 ${64 - i * 6} 95 30 T180 ${24 + i * 3} T270 24`} />
+      ))}
+    </svg>
+  );
+}
+
 /** Slides over the panel (render it inside `.panel`). Esc or the back button closes it; Tab stays inside. */
 export function Sheet({ open, title, onClose, children, footer, actions }: SheetProps) {
   const ref = useRef<HTMLElement>(null);
   useFocusTrap(ref, open);
+  // After a row action removes the focused control, keep keyboard navigation in the sheet.
+  useEffect(() => {
+    if (!open) return;
+    const restore = (event: globalThis.KeyboardEvent) => {
+      if (event.target !== document.body || document.querySelector('[role="alertdialog"]')) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+        ref.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+      }
+    };
+    document.addEventListener("keydown", restore);
+    return () => document.removeEventListener("keydown", restore);
+  }, [open, onClose]);
   if (!open) return null;
   return (
     <section ref={ref} className="ui-sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onKeyDown={escToClose(onClose)} onMouseDown={(e) => e.stopPropagation()}>
       <header className="ui-sheet-head">
         <IconButton icon="arrow-left" label="Back" onClick={onClose} />
         <h2 className="ui-sheet-title">{title}</h2>
+        <DotWave />
         {actions}
       </header>
       <div className="ui-sheet-body">{children}</div>

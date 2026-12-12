@@ -1,4 +1,4 @@
-/* Design tokens shared by the panel: the Circuit theme. Night is the default; `tokens-light.css` holds day.
+/* Design tokens shared by the panel: the Prism theme. Night is the default; `tokens-light.css` holds day.
    The older token names (--bg-*, --text-*, --accent...) stay, so every surface follows the theme. */
 
 :root {
@@ -17,44 +17,40 @@
 }
 :root {
   color-scheme: dark;
-  --bg-page: #0f1219;
-  --bg-surface: #151922;
-  --bg-elevated: #1d2230;
-  --border-default: #2a3042;
-  --border-strong: #3b445c;
-  --text-primary: #eef0f6;
-  --text-secondary: #aab1c3;
-  --text-tertiary: #6f778d;
-  --accent: #7d98ff;
-  --accent-hover: #9bb0ff;
-  --accent-text: #9bb0ff;
-  --on-accent: #0b1030;
-  --accent-soft: rgba(125, 152, 255, 0.16);
+  --bg-page: #12101b;
+  --bg-surface: #17151f;
+  --bg-elevated: #252034;
+  --border-default: #353046;
+  --border-strong: #524864;
+  --text-primary: #f5f3fc;
+  --text-secondary: #c8bfd9;
+  --text-tertiary: #a29ab9;
+  --accent: #c6a6ff;
+  --accent-hover: #d9c1ff;
+  --accent-text: #d9c1ff;
+  --on-accent: #1d1039;
+  --accent-soft: rgba(187, 147, 255, 0.16);
   --hover-tint: rgba(255, 255, 255, 0.05);
   --press-tint: rgba(255, 255, 255, 0.09);
-  --sel-bg: rgba(125, 152, 255, 0.18);
+  --sel-bg: rgba(187, 147, 255, 0.18);
   --sel-fg: #ffffff;
-  --ok: #3ddc84;
+  --ok: #63e4c3;
   --warn: #f2b73a;
-  --err: #ff6050;
-  --i1: #7d98ff;
-  --i2: #3ddc84;
-  --i3: #ff9b6a;
+  --err: #ff819a;
+  --i1: #c6a6ff;
+  --i2: #63e4c3;
+  --i3: #ffb379;
   --i4: #c39bff;
   --i5: #f2b73a;
   /* circuit: wire, status colours (2xx..5xx), method colours, glow */
-  --wire: #4a2c2c;
-  --hop-k: #05070b;
-  --hop-L: #e4e7eb;
-  --hop-G: #a3aab5;
-  --hop-D: #4b505b;
+  --wire: #493863;
   --glow: #ffd75e;
-  --s2: #3ddc84;
-  --s3: #5ab8f5;
+  --s2: #63e4c3;
+  --s3: #76beff;
   --s4: #f2b73a;
-  --s5: #ff6050;
+  --s5: #ff819a;
   --shadow-pop: 0 14px 34px rgba(0, 0, 0, 0.55);
-  --ring: 0 0 0 2px rgba(125, 152, 255, 0.6);
+  --ring: 0 0 0 2px rgba(187, 147, 255, 0.6);
   --scroll: rgba(255, 255, 255, 0.1);
   --scroll-h: rgba(255, 255, 255, 0.22);
 }

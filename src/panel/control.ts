@@ -1,6 +1,6 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { inTauri } from "../ipc";
+import { inTauri, type Settings } from "../ipc";
 
 export type PanelMode = "hidden" | "tab" | "compact" | "open";
 
@@ -8,13 +8,15 @@ export type PanelMode = "hidden" | "tab" | "compact" | "open";
 export interface PanelModeInfo {
   mode: PanelMode;
   right: boolean;
+  theme?: Settings["theme"];
+  notice?: { title: string; detail: string; count: number; serial: number } | null;
 }
 
 /** User gestures the page may report. The backend decides what they do; the page can never take focus on its own. */
-export type PanelGesture = "dismiss" | "clicked" | "hover-enter" | "hover-leave" | "toggle-pin" | "open";
+export type PanelGesture = "open" | "idle";
 
-export function panelEvent(name: PanelGesture): void {
-  if (inTauri()) void tauriInvoke("panel_event", { name });
+export function panelEvent(name: PanelGesture, serial?: number): void {
+  if (inTauri()) void tauriInvoke("panel_event", { name, serial: serial ?? null });
 }
 
 /** Matches the native input region to the visible edge grip. */
@@ -38,13 +40,8 @@ export async function panelMode(): Promise<PanelModeInfo> {
   return { mode, right: true };
 }
 
-/** Subscribes to the backend's panel events; a no-op in the browser. Returns the unsubscribe function. */
-export function onPanel(handlers: { summon?: () => void; collapsing?: () => void; mode?: (info: PanelModeInfo) => void }): () => void {
+export function onEdgeMode(handler: (info: PanelModeInfo) => void) {
   if (!inTauri()) return () => {};
-  const subs = [
-    listen("panel://summon", () => handlers.summon?.()),
-    listen("panel://collapsing", () => handlers.collapsing?.()),
-    listen<PanelModeInfo>("panel://mode", (e) => handlers.mode?.(e.payload)),
-  ];
-  return () => subs.forEach((p) => void p.then((off) => off()));
+  const subscription = listen<PanelModeInfo>("panel://mode", (e) => handler(e.payload));
+  return () => void subscription.then((off) => off());
 }

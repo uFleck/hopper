@@ -1,4 +1,4 @@
-import { selectActiveEnv, setActiveEnv, useStore } from "../store";
+import { openSheet, selectActiveEnv, setActiveEnv, useStore } from "../store";
 import { cx, envClass } from "../ui";
 import { Menu, type MenuItem } from "./find/Menu";
 
@@ -23,6 +23,8 @@ export function EnvPicker() {
       onSelect: () => void setActiveEnv(e.stage),
     };
   });
+
+  items.push({ key: "manage", label: "Manage environments", icon: "sliders-horizontal", separated: true, onSelect: () => openSheet("environments") });
 
   return (
     <Menu

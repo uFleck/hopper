@@ -139,7 +139,7 @@ fn settings_defaults() {
     assert_eq!(s.dock_side, DockSide::Right);
     assert_eq!(s.width_preset, 860);
     assert_eq!(s.theme, Theme::Dark);
-    assert!(s.always_show_tab);
+    assert!(!s.always_show_tab);
     assert!(s.show_mascot);
     assert_eq!(s.start_with_windows, None);
     assert!(s.recent_workspaces.is_empty());

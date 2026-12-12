@@ -2,7 +2,6 @@ import type {
   ActivityEntry,
   ApprovalRequest,
   WorkspaceDeleteRequest,
-  EndpointsAdded,
   Stage,
   StageDto,
   HistoryItem,
@@ -25,6 +24,7 @@ import type { AgentTab, DraftState, Route, RunState, SheetName } from "./reducer
 export type CollectionTab = "requests" | "variables" | "auth" | "specs";
 
 export interface SearchState {
+  collection?: string;
   query: string;
   tag: string | null;
   method: Method | null;
@@ -43,13 +43,6 @@ export interface Toast {
   undo?: { label: string; run: () => void | Promise<void> };
   /** Milliseconds until it goes away; `0` keeps it until dismissed. */
   ttl: number;
-}
-
-/** An endpoint an agent added, announced by the floating Hopper until the user has seen it. */
-export interface EndpointNotice extends EndpointsAdded {
-  id: string;
-  at: string;
-  seen: boolean;
 }
 
 export interface AppState {
@@ -85,7 +78,6 @@ export interface AppState {
   /** Agents asking to delete a workspace; shown in the panel like an approval. */
   workspaceDeletes: WorkspaceDeleteRequest[];
   activity: ActivityEntry[];
-  notices: EndpointNotice[];
   mcp: McpStatus | null;
   toasts: Toast[];
   /** A command failed and nobody handled it: an in-app dialog shows it. */
@@ -118,7 +110,6 @@ export const initialState = (): AppState => ({
   approvals: [],
   workspaceDeletes: [],
   activity: [],
-  notices: [],
   mcp: null,
   toasts: [],
   error: null,

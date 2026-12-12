@@ -1,27 +1,15 @@
 //! Shared app state and the sink that forwards service events to the panel, the OS and the panel state machine.
 
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Duration,
-};
+use std::sync::Arc;
 
 use hopper_core::{
-    panel::{Event as PanelEvent, Mode},
-    service::{AppService, Deps, Event, EventSink, HopperError, dto::Phase},
+    panel::Event as PanelEvent,
+    service::{AppService, Deps, Event, EventSink, HopperError},
     userdata::UserData,
 };
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_notification::NotificationExt;
 
 use crate::{mcp::McpState, panel};
-
-/// How long agent activity keeps the panel on screen after the last call.
-const ACTIVITY_LINGER: Duration = Duration::from_secs(4);
-/// How long the floating Hopper keeps a "new endpoint" notice on screen.
-const NOTICE_LINGER: Duration = Duration::from_secs(8);
 
 pub struct AppState {
     pub svc: AppService,
@@ -34,48 +22,17 @@ pub type CmdResult<T> = Result<T, HopperError>;
 
 pub struct TauriSink {
     app: AppHandle,
-    generation: Arc<AtomicU64>,
 }
 
 impl TauriSink {
     pub fn new(app: AppHandle) -> Self {
-        Self {
-            app,
-            generation: Arc::new(AtomicU64::new(0)),
-        }
-    }
-
-    /// A passive show that fades back after a quiet period.
-    fn pulse(&self) {
-        self.pulse_for(ACTIVITY_LINGER);
-    }
-
-    fn pulse_for(&self, linger: Duration) {
-        panel::dispatch(&self.app, PanelEvent::Activity);
-        let mine = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let (app, generation) = (self.app.clone(), self.generation.clone());
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(linger).await;
-            if generation.load(Ordering::SeqCst) == mine {
-                panel::dispatch(&app, PanelEvent::Idle);
-            }
-        });
-    }
-
-    fn notify(&self, title: &str, body: String) {
-        let _ = self
-            .app
-            .notification()
-            .builder()
-            .title(title)
-            .body(body)
-            .show();
+        Self { app }
     }
 }
 
 impl EventSink for TauriSink {
     fn emit(&self, e: Event) {
-        let _ = self.app.emit(e.name(), e.payload());
+        let _ = self.app.emit_to(panel::LABEL, e.name(), e.payload());
         match &e {
             // The panel opens by itself, so no OS toast. Approvals never take focus.
             Event::ApprovalRequest(_) | Event::WorkspaceDeleteRequest(_) => {
@@ -84,21 +41,23 @@ impl EventSink for TauriSink {
             Event::ApprovalResolved { .. } | Event::WorkspaceDeleteResolved { .. } => {
                 panel::dispatch(&self.app, PanelEvent::ApprovalResolved)
             }
-            Event::EndpointsAdded(a) => {
-                // The floating Hopper shows the notice; the OS toast is only for when it is not on screen.
-                if panel::mode(&self.app) == Mode::Hidden {
-                    self.notify(
-                        "Hopper: new endpoint",
-                        format!("{} added {}", a.client, a.label),
-                    );
-                }
-                self.pulse_for(NOTICE_LINGER);
+            Event::ShowRequest { .. } => panel::dispatch(&self.app, PanelEvent::ShowRequest),
+            Event::EndpointsAdded(a) if a.kind == hopper_core::service::dto::AddedKind::Request => {
+                panel::notice(&self.app, "Saved", &a.label, a.request_id.clone(), None);
             }
-            Event::AgentActivity(_) | Event::ShowRequest { .. } => self.pulse(),
-            Event::RunProgress { phase, .. } => match phase {
-                Phase::Done => panel::dispatch(&self.app, PanelEvent::Idle),
-                _ => panel::dispatch(&self.app, PanelEvent::Activity),
-            },
+            Event::AgentSent {
+                history_id,
+                name,
+                status,
+            } => {
+                panel::notice(
+                    &self.app,
+                    &status.to_string(),
+                    name,
+                    None,
+                    Some(history_id.clone()),
+                );
+            }
             _ => {}
         }
     }

@@ -93,7 +93,7 @@
 /* agent */
 .ag-panel { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
 .ag-feed, .ag-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.ag-item, .ag-grant { padding: 12px 0; border-bottom: 1px solid var(--border-default); }
+.ag-item { padding: 12px 0; border-bottom: 1px solid var(--border-default); }
 .ag-item-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ag-time { color: var(--text-tertiary); font: 13px var(--font-mono); }
 .ag-tool { font: 13px var(--font-mono); overflow-wrap: anywhere; }
@@ -102,9 +102,6 @@
 .ag-grants, .ag-connect { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .ag-grants > *, .ag-connect > * { max-width: 100%; box-sizing: border-box; }
 .ag-grants .ag-list { width: 100%; }
-.ag-grant { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ag-grant-name { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
-.ag-grant-risk { flex-basis: 100%; margin: 0; color: var(--warn); font-size: 13px; }
 .ag-check { display: inline-flex; align-items: center; gap: 6px; }
 .ag-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ag-url, .ag-status code { font: 13px var(--font-mono); overflow-wrap: anywhere; }

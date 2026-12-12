@@ -20,6 +20,8 @@ export function highlightSegments(text: string, matches: number[]): Segment[] {
 }
 
 export interface FlatRequest {
+  url?: string;
+  note?: string;
   id: string;
   name: string;
   method: Method;
@@ -36,7 +38,7 @@ export function flattenRequests(tree: TreeDto | null): FlatRequest[] {
   const walk = (nodes: TreeNode[], collection: string, folder: string[]) => {
     for (const n of nodes) {
       if (n.type === "folder") walk(n.children, collection, [...folder, n.slug]);
-      else out.push({ id: n.id, name: n.name, method: n.method, agentAccess: n.agentAccess, grantSuspended: n.grantSuspended, orphaned: n.orphaned, collection, folder });
+      else out.push({ url: n.url, note: n.note, id: n.id, name: n.name, method: n.method, agentAccess: n.agentAccess, grantSuspended: n.grantSuspended, orphaned: n.orphaned, collection, folder });
     }
   };
   for (const c of tree?.collections ?? []) walk(c.children, c.slug, []);

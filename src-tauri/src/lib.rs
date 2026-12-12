@@ -15,7 +15,7 @@ mod state;
 /// The tray is the only way to quit Hopper, and the fallback when the hotkey is taken.
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let toggle = MenuItem::with_id(app, "toggle", "Show / Hide", true, None::<&str>)?;
-    let pin = CheckMenuItem::with_id(app, "pin", "Pin", true, false, None::<&str>)?;
+    let pin = CheckMenuItem::with_id(app, "pin", "Keep widget visible", true, false, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let updates = MenuItem::with_id(app, "updates", "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
@@ -29,12 +29,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "toggle" => panel::dispatch(app, Event::Summon),
             "pin" => panel::dispatch(app, Event::TogglePin),
             "settings" => {
-                panel::dispatch(app, Event::Summon);
+                panel::dispatch(app, Event::Open);
                 let _ = app.emit("panel://open-sheet", json!({ "sheet": "settings" }));
             }
             "updates" => {
                 // The panel runs the check and shows the answer in Settings, so no native dialog is needed.
-                panel::dispatch(app, Event::Summon);
+                panel::dispatch(app, Event::Open);
                 let _ = app.emit("panel://open-sheet", json!({ "sheet": "settings" }));
                 let _ = app.emit("update://check", ());
             }
@@ -59,22 +59,20 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            panel::dispatch(app, Event::Summon);
+            panel::dispatch(app, Event::Open);
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
-            None,
+            Some(vec!["--background"]),
         ))
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
-            panel::panel_place,
             panel::panel_drag,
             panel::panel_grip,
-            panel::panel_pointer,
             panel::panel_event,
             panel::panel_mode,
             ipc::workspace::workspace_current,
@@ -138,10 +136,23 @@ pub fn run() {
             ipc::settings::settings_set,
         ])
         .on_window_event(|window, event| {
-            if window.label() == panel::LABEL
-                && let WindowEvent::Focused(false) = event
-            {
-                panel::dispatch(window.app_handle(), Event::FocusLost);
+            if window.label() != panel::LABEL {
+                return;
+            }
+            match event {
+                WindowEvent::Focused(focused) => panel::dispatch(
+                    window.app_handle(),
+                    if *focused {
+                        Event::Activated
+                    } else {
+                        Event::FocusLost
+                    },
+                ),
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    panel::dispatch(window.app_handle(), Event::Dismiss);
+                }
+                _ => {}
             }
         })
         .setup(|app| {
@@ -152,12 +163,10 @@ pub fn run() {
             let settings = tauri::async_runtime::block_on(app_state.svc.settings_get())
                 .map_err(|e| e.message)?;
             app.manage(
-                panel::Panel::new(settings.always_show_tab, false)
-                    .with_width(settings.width_preset)
-                    .with_dock_file(
-                        app.path().app_data_dir()?.join("dock.json"),
-                        settings.dock_side == DockSide::Right,
-                    ),
+                panel::Panel::new(settings.always_show_tab, settings.theme).with_dock_file(
+                    app.path().app_data_dir()?.join("dock.json"),
+                    settings.dock_side == DockSide::Right,
+                ),
             );
             mcp::start(
                 app.handle().clone(),
@@ -169,7 +178,7 @@ pub fn run() {
             tauri::async_runtime::block_on(app_state.svc.workspace_restore());
             app.manage(app_state);
             build_tray(app.handle())?;
-            panel::init(app.handle());
+            panel::init(app.handle())?;
             fullscreen::watch(app.handle());
             hotkey::register_at_startup(app.handle(), &settings.hotkey);
             Ok(())

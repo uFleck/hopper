@@ -434,6 +434,10 @@ pub enum TreeNode {
         id: String,
         name: String,
         method: Method,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
         agent_access: AgentAccess,
         grant_suspended: bool,
         orphaned: bool,
@@ -1110,6 +1114,8 @@ pub fn samples() -> Vec<(&'static str, Value)> {
         id: "01J0000000000000000000000A".into(),
         name: "Get user".into(),
         method: Method::Get,
+        url: String::new(),
+        note: None,
         agent_access: AgentAccess::Ask,
         grant_suspended: true,
         orphaned: false,

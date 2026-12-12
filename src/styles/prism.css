@@ -1,0 +1,24 @@
+.prism-scene {
+  position: relative; flex: none; overflow: hidden; display: grid; place-items: center;
+  height: clamp(164px, 30vh, 320px); isolation: isolate;
+  background: radial-gradient(ellipse at 50% 54%, #503887, #2e2250 42%, #191528 90%);
+}
+.prism-scene > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.prism-center { position: absolute; inset: 2% 0; display: flex; justify-content: center; translate: var(--drift, 0) 0; transition: translate .7s var(--ease); }
+.prism-center canvas { height: 100% !important; width: auto !important; filter: drop-shadow(0 0 10px #bf84ff50); }
+.prism-scene::after { content: ""; position: absolute; inset: 86% 0 0; background: linear-gradient(transparent, var(--prism-pane)); }
+.lantern { position: absolute; left: 13%; height: 24%; top: -1px; width: 5px; background: repeating-linear-gradient(#90795a 0 2px,#31293b 2px 7px); border-inline: 2px solid #17131d; transform-origin: 50% 0; animation: sway 5s ease-in-out infinite alternate; }
+.lantern + .lantern { left: auto; right: 13%; height: 29%; animation-delay: -3s; }
+.lantern::after { content: ""; position: absolute; left: 50%; bottom: -16px; translate: -50% 0; width: 12px; height: 13px; background: #ffed9d; border: 3px solid #291823; box-shadow: inset 0 0 0 2px #ff9c47, 0 0 20px 9px #ff942682, 0 0 42px 18px #fa8f2933; animation: flicker 2.4s ease infinite alternate; }
+.ember,.prism-burst i { position: absolute; width: 2px; height: 2px; background: #ffd698; animation: flutter 5s ease-in-out infinite; }
+.ember:nth-of-type(3n) { background: #e5acff; box-shadow: 0 0 6px #c688ff; animation-duration: 7s; }
+.prism-burst { position: absolute; top: 55%; left: 50%; }
+.prism-burst i { width: 4px; height: 4px; background: #f4d7ff; animation: scatter .8s var(--ease) both; }
+@keyframes scatter { from { transform: rotate(var(--a)) translateX(12px); } to { opacity: 0; transform: rotate(var(--a)) translateX(var(--d)) scale(.2); } }
+@keyframes flutter { 0%,100% { opacity: 0; } 45% { opacity: .9; } 100% { transform: translate(14px,-38px); } }
+@keyframes flicker { 40% { filter: brightness(1.23); } 52% { filter: brightness(.88); } }
+@keyframes sway { from { transform: rotate(-5deg); } to { transform: rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .prism-scene *, .lantern::after { animation: none; transition: none; translate: none; }
+  .prism-burst { display: none; }
+}

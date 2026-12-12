@@ -74,7 +74,7 @@ export function RequestSections({ doc, edit, info, variables, readOnly, onSave, 
       </div>
 
       {!folded && (
-        <div className="rv-pane" id="rv-pane" role="tabpanel" aria-labelledby={`rv-tab-${tab}`}>
+        <div key={tab} className="rv-pane" id="rv-pane" role="tabpanel" aria-labelledby={`rv-tab-${tab}`}>
           {tab === "params" && (
             <>
               {names.length > 0 && (

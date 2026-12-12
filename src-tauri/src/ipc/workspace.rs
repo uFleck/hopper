@@ -59,11 +59,8 @@ pub async fn workspace_close(state: State<'_, AppState>) -> CmdResult<()> {
     state.svc.workspace_close().await
 }
 
-/// The only native dialog. The panel hides on focus loss, so that rule is suspended while the picker is open and
-/// the panel gets focus back afterwards.
 #[tauri::command]
 pub async fn workspace_pick_folder(app: AppHandle) -> CmdResult<Option<String>> {
-    panel::picker(&app, true);
     let handle = app.clone();
     let picked = tauri::async_runtime::spawn_blocking(move || {
         let dialog = handle.dialog().file();
@@ -74,7 +71,6 @@ pub async fn workspace_pick_folder(app: AppHandle) -> CmdResult<Option<String>> 
         dialog.blocking_pick_folder()
     })
     .await;
-    panel::picker(&app, false);
     let picked = picked.map_err(|e| HopperError::internal(e.to_string()))?;
     Ok(picked
         .and_then(|p| p.into_path().ok())
