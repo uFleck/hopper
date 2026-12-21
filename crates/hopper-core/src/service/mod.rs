@@ -55,7 +55,10 @@ use send::{Snapshot, Target};
 const ACTIVITY_CAP: usize = 200;
 const RESPONSE_CACHE_CAP: usize = 50;
 const CACHED_BODY_CAP: usize = 2 * 1024 * 1024;
-pub(crate) const DEFAULT_APPROVAL_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long one agent call waits for the user: under the ~30 s an MCP proxy such as Executor allows a tool call.
+pub(crate) const DEFAULT_APPROVAL_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long an unanswered prompt, or an answer no call was there to take, stays usable.
+pub(crate) const DEFAULT_APPROVAL_TTL: Duration = Duration::from_secs(5 * 60);
 pub(crate) const DEFAULT_RATE_LIMIT: usize = 30;
 const BASE_URL_VAR: &str = "baseUrl";
 
@@ -68,6 +71,7 @@ pub struct Deps {
 
 pub(crate) struct Tunables {
     pub approval_timeout_ms: AtomicU64,
+    pub approval_ttl_ms: AtomicU64,
     pub rate_limit: AtomicUsize,
 }
 
@@ -126,6 +130,8 @@ pub(crate) struct Open {
     pub state_lock: Arc<Mutex<()>>,
     pub session: Mutex<HashSet<String>>,
     pub pending: Mutex<HashMap<String, approvals::Pending>>,
+    /// Session key -> an answer no live call took.
+    pub answered: Mutex<HashMap<String, approvals::Answer>>,
     pub activity: Mutex<VecDeque<ActivityEntry>>,
     pub sends: Mutex<VecDeque<Instant>>,
     pub responses: Mutex<VecDeque<(String, Arc<CachedResponse>)>>,
@@ -967,13 +973,22 @@ impl AppService {
                 delete_asks: Mutex::new(HashMap::new()),
                 tun: Arc::new(Tunables {
                     approval_timeout_ms: AtomicU64::new(DEFAULT_APPROVAL_TIMEOUT.as_millis() as u64),
+                    approval_ttl_ms: AtomicU64::new(DEFAULT_APPROVAL_TTL.as_millis() as u64),
                     rate_limit: AtomicUsize::new(DEFAULT_RATE_LIMIT),
                 }),
             }),
         }
     }
 
-    /// How long an agent call waits for the user (default 60 s).
+    /// How long an unanswered prompt stays open, and an answer waits for the agent's retry (default 5 min).
+    pub fn set_approval_ttl(&self, d: Duration) {
+        self.deps
+            .tun
+            .approval_ttl_ms
+            .store(d.as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// How long an agent call waits for the user (default 20 s).
     pub fn set_approval_timeout(&self, d: Duration) {
         self.deps
             .tun
@@ -1034,6 +1049,7 @@ impl AppService {
                 state_lock: Arc::new(Mutex::new(())),
                 session: Mutex::new(HashSet::new()),
                 pending: Mutex::new(HashMap::new()),
+                answered: Mutex::new(HashMap::new()),
                 activity: Mutex::new(VecDeque::new()),
                 sends: Mutex::new(VecDeque::new()),
                 responses: Mutex::new(VecDeque::new()),
@@ -2401,7 +2417,7 @@ fn shutdown(open: &Open) {
     for token in lock(&open.runs).values() {
         token.cancel();
     }
-    lock(&open.pending).clear();
+    open.drop_approvals();
 }
 
 /// The `{ undoToken }` result of `request_delete`.

@@ -39,6 +39,23 @@ function Tab({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** Waits for the user: no timer, no dismiss. Answered in the desktop, which a click brings forward. */
+function ApprovalPill({ approval }: { approval: NonNullable<PanelModeInfo["approval"]> }) {
+  return (
+    <div className="fh-pill is-approval" role="alert">
+      <button type="button" className="fh-pill-main" onClick={() => panelEvent("approval")}>
+        <HopperMark size={36} />
+        <span className="fh-pill-text">
+          <strong className="fh-pill-title">
+            {approval.count > 1 ? approval.count + " approvals waiting" : "Approval needed"}
+          </strong>
+          <span className="fh-pill-detail">{approval.detail}</span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
 function Pill({ notice }: Pick<PanelModeInfo, "notice">) {
   const [paused, setPaused] = useState(false);
   const serial = notice?.serial;
@@ -80,7 +97,9 @@ export function EdgeWindow() {
   if (info.mode !== "tab" && info.mode !== "compact") return null;
   return (
     <div className={"fh fh--" + info.mode + (info.right ? " is-right" : " is-left") + (inTauri() ? "" : " is-preview")}>
-      {info.mode === "compact" ? <Pill notice={info.notice} /> : <Tab onClick={() => panelEvent("open")} />}
+      {info.mode === "compact"
+        ? info.approval ? <ApprovalPill approval={info.approval} /> : <Pill notice={info.notice} />
+        : <Tab onClick={() => panelEvent("open")} />}
     </div>
   );
 }

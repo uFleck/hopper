@@ -720,8 +720,8 @@ async fn inline_requests_ask_unless_a_rule_or_safe_reads_allow_them() {
 
     // production: never pre-enabled; the call asks and times out.
     h.svc.set_approval_timeout(Duration::from_millis(150));
-    assert_eq!(err_code(send("production").await), "not_approved");
-    assert_eq!(err_code(send("dev").await), "not_approved");
+    assert_eq!(err_code(send("production").await), "approval_pending");
+    assert_eq!(err_code(send("dev").await), "approval_pending");
 
     // A pattern rule lets inline GETs on `other` through.
     h.svc
@@ -744,7 +744,7 @@ async fn inline_requests_ask_unless_a_rule_or_safe_reads_allow_them() {
         .agent_env_rules_set(stage_of("rc"), false, false, vec![])
         .await
         .unwrap();
-    assert_eq!(err_code(send("rc").await), "not_approved");
+    assert_eq!(err_code(send("rc").await), "approval_pending");
 
     // deny blocks everything in non-local environments.
     h.svc
@@ -1340,11 +1340,11 @@ async fn allow_session_and_inline_always_allow_last_for_the_session_only() {
         collection: Some("api".into()),
         ..Default::default()
     };
-    assert_eq!(err_code(a2.send_request(other).await), "not_approved");
+    assert_eq!(err_code(a2.send_request(other).await), "approval_pending");
 }
 
 #[tokio::test]
-async fn approval_times_out_and_dropped_calls_cancel_the_wait() {
+async fn an_unanswered_approval_returns_pending_and_keeps_the_prompt_open() {
     let h = H::new().await;
     h.env_other(&[]).await;
     h.activate("dev").await;
@@ -1352,29 +1352,74 @@ async fn approval_times_out_and_dropped_calls_cancel_the_wait() {
 
     h.svc.set_approval_timeout(Duration::from_millis(120));
     let e = h.agent_send(&id).await.unwrap_err();
-    assert_eq!(e.code, "not_approved");
-    assert!(h.svc.approval_pending().await.unwrap().is_empty());
+    assert_eq!(e.code, "approval_pending");
+    let pending = h.svc.approval_pending().await.unwrap();
+    assert_eq!(pending.len(), 1, "the prompt outlives the call");
+    assert_eq!(
+        e.details.as_ref().unwrap()["approvalId"],
+        pending[0].id.as_str()
+    );
     assert_eq!(h.activity().await[0].outcome, Outcome::NotApproved);
 
-    h.svc.set_approval_timeout(Duration::from_secs(30));
-    let (api, idc) = (h.agent(), id.clone());
-    let task = tokio::spawn(async move {
-        api.send_request(SendArgs {
-            id: Some(idc),
-            ..Default::default()
-        })
+    // A retry of the same send waits on the same prompt instead of stacking one.
+    let e = h.agent_send(&id).await.unwrap_err();
+    assert_eq!(e.code, "approval_pending");
+    assert_eq!(h.svc.approval_pending().await.unwrap().len(), 1);
+    assert_eq!(
+        h.sink
+            .events()
+            .iter()
+            .filter(|e| matches!(e, Event::ApprovalRequest(_)))
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_late_approval_sends_nothing_by_itself_and_lets_one_retry_through() {
+    let h = H::new().await;
+    h.env_other(&[]).await;
+    h.activate("dev").await;
+    let id = h.save("echo", "{{baseUrl}}/echo").await.doc.id;
+
+    h.svc.set_approval_timeout(Duration::from_millis(100));
+    assert_eq!(err_code(h.agent_send(&id).await), "approval_pending");
+    let asked = h.svc.approval_pending().await.unwrap().remove(0);
+    let sent_before = h.activity().await.len();
+    h.svc
+        .approval_respond(&asked.id, ApprovalDecision::AllowOnce)
         .await
-    });
-    let asked = h.next_pending().await;
-    task.abort();
-    let _ = task.await;
-    until(|| {
-        h.sink.events().contains(&Event::ApprovalResolved {
-            id: asked.id.clone(),
-        })
-    })
-    .await;
+        .unwrap();
     assert!(h.svc.approval_pending().await.unwrap().is_empty());
+    assert!(h.sink.events().contains(&Event::ApprovalResolved {
+        id: asked.id.clone()
+    }));
+    assert_eq!(
+        h.activity().await.len(),
+        sent_before,
+        "approving sent nothing"
+    );
+
+    // The identical retry consumes the answer, once.
+    assert_eq!(h.agent_send(&id).await.unwrap()["status"], 200);
+    assert_eq!(err_code(h.agent_send(&id).await), "approval_pending");
+}
+
+#[tokio::test]
+async fn a_late_denial_answers_the_retry_and_unknown_ids_are_rejected() {
+    let h = H::new().await;
+    h.env_other(&[]).await;
+    h.activate("dev").await;
+    let id = h.save("echo", "{{baseUrl}}/echo").await.doc.id;
+
+    h.svc.set_approval_timeout(Duration::from_millis(100));
+    assert_eq!(err_code(h.agent_send(&id).await), "approval_pending");
+    let asked = h.svc.approval_pending().await.unwrap().remove(0);
+    h.svc
+        .approval_respond(&asked.id, ApprovalDecision::Deny)
+        .await
+        .unwrap();
+    assert_eq!(err_code(h.agent_send(&id).await), "not_approved");
     assert_eq!(
         err_code(
             h.svc
@@ -1391,6 +1436,71 @@ async fn approval_times_out_and_dropped_calls_cancel_the_wait() {
         ),
         "unknown_approval"
     );
+}
+
+#[tokio::test]
+async fn an_unanswered_prompt_expires() {
+    let h = H::new().await;
+    h.env_other(&[]).await;
+    h.activate("dev").await;
+    let id = h.save("echo", "{{baseUrl}}/echo").await.doc.id;
+
+    h.svc.set_approval_timeout(Duration::from_millis(50));
+    h.svc.set_approval_ttl(Duration::from_millis(150));
+    assert_eq!(err_code(h.agent_send(&id).await), "approval_pending");
+    let asked = h.svc.approval_pending().await.unwrap().remove(0);
+    until(|| {
+        h.sink.events().contains(&Event::ApprovalResolved {
+            id: asked.id.clone(),
+        })
+    })
+    .await;
+    assert!(h.svc.approval_pending().await.unwrap().is_empty());
+    assert_eq!(
+        err_code(
+            h.svc
+                .approval_respond(&asked.id, ApprovalDecision::AllowOnce)
+                .await
+        ),
+        "unknown_approval"
+    );
+}
+
+#[tokio::test]
+async fn a_dropped_call_leaves_the_prompt_for_its_retry() {
+    let h = H::new().await;
+    h.env_other(&[]).await;
+    h.activate("dev").await;
+    let id = h.save("echo", "{{baseUrl}}/echo").await.doc.id;
+
+    h.svc.set_approval_timeout(Duration::from_secs(30));
+    let (api, idc) = (h.agent(), id.clone());
+    let task = tokio::spawn(async move {
+        api.send_request(SendArgs {
+            id: Some(idc),
+            ..Default::default()
+        })
+        .await
+    });
+    let asked = h.next_pending().await;
+    task.abort();
+    let _ = task.await;
+    assert_eq!(h.svc.approval_pending().await.unwrap().len(), 1);
+
+    let (api, idc) = (h.agent(), id.clone());
+    let retry = tokio::spawn(async move {
+        api.send_request(SendArgs {
+            id: Some(idc),
+            ..Default::default()
+        })
+        .await
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    h.svc
+        .approval_respond(&asked.id, ApprovalDecision::AllowOnce)
+        .await
+        .unwrap();
+    assert_eq!(retry.await.unwrap().unwrap()["status"], 200);
 }
 
 // --------------------------------------------------------------- redaction
@@ -2400,7 +2510,7 @@ async fn agents_may_only_import_spec_files_from_the_workspace() {
         )
         .await
         .unwrap_err();
-    assert_eq!(e.code, "not_approved");
+    assert_eq!(e.code, "approval_pending");
 }
 
 // ------------------------------------------------- output size and history
@@ -3267,7 +3377,7 @@ async fn editing_the_base_url_on_disk_suspends_an_auto_grant() {
     assert!(dto.grant_suspended);
     assert_eq!(dto.agent_access, AgentAccess::Ask);
     h.svc.set_approval_timeout(Duration::from_millis(150));
-    assert_eq!(err_code(h.agent_send(&id).await), "not_approved");
+    assert_eq!(err_code(h.agent_send(&id).await), "approval_pending");
 }
 
 #[tokio::test]
@@ -3335,7 +3445,14 @@ async fn session_approval_is_bound_to_the_destination_and_overrides() {
         .await
         .unwrap();
     h.svc.set_approval_timeout(Duration::from_millis(150));
-    assert_eq!(err_code(h.agent_send(&id).await), "not_approved");
+    assert_eq!(err_code(h.agent_send(&id).await), "approval_pending");
+    // That prompt stays open after the call gives up; close it before the next ask.
+    for p in h.svc.approval_pending().await.unwrap() {
+        h.svc
+            .approval_respond(&p.id, ApprovalDecision::Deny)
+            .await
+            .unwrap();
+    }
 
     // Inline requests: other overrides are another approval.
     save_env("127.0.0.1").await;
@@ -3365,7 +3482,10 @@ async fn session_approval_is_bound_to_the_destination_and_overrides() {
     task.await.unwrap().unwrap();
     a2.send_request(with("a")).await.unwrap();
     h.svc.set_approval_timeout(Duration::from_millis(150));
-    assert_eq!(err_code(a2.send_request(with("b")).await), "not_approved");
+    assert_eq!(
+        err_code(a2.send_request(with("b")).await),
+        "approval_pending"
+    );
 }
 
 #[tokio::test]
@@ -3431,7 +3551,7 @@ async fn moving_a_granted_request_into_another_collection_suspends_the_grant() {
         "a move into other inherited headers suspends the grant"
     );
     h.svc.set_approval_timeout(Duration::from_millis(150));
-    assert_eq!(err_code(h.agent_send(&id).await), "not_approved");
+    assert_eq!(err_code(h.agent_send(&id).await), "approval_pending");
 }
 
 #[tokio::test]
@@ -3802,5 +3922,5 @@ async fn permanent_approvals_survive_switching_stages_without_crossing_them() {
         .await
         .unwrap();
     h.activate("rc").await;
-    assert_eq!(err_code(h.agent_send(&id).await), "not_approved");
+    assert_eq!(err_code(h.agent_send(&id).await), "approval_pending");
 }

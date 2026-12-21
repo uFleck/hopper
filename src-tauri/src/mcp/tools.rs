@@ -266,7 +266,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "hopper_delete_workspace",
-            "Delete a workspace: removes its collections, environments and hopper.yaml, and Hopper's local state for it (grants, history, trash). The folder and any other files in it stay. The user must approve in the Hopper panel; the call waits up to 60 seconds and returns not_approved if they decline or do not answer. This cannot be undone.",
+            "Delete a workspace: removes its collections, environments and hopper.yaml, and Hopper's local state for it (grants, history, trash). The folder and any other files in it stay. The user must approve in the Hopper panel; the call waits up to 20 seconds and returns not_approved if they decline or do not answer. This cannot be undone.",
             schema(
                 json!({"path": s("Folder of the workspace to delete, from hopper_list_workspaces")}),
                 &["path"],
@@ -343,7 +343,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "hopper_send_request",
-            "Prefer the saved id found via hopper_list_requests. Use an inline request for a one-off when no saved request fits. To change a value for one send, pass `overrides` with the saved `id`; variables used in the request URL cannot be overridden — change the URL in the request instead. May wait for the user's approval in the panel. Returns status, redacted headers, timing, size, a body cut at 30,000 chars (`bodyTruncated` says so) and a `responseId`. Cheapest when you need one fact: pass `fields: [\"status\"]`, or `fields` with `path` (a JSON pointer such as /data/id) to get just that value. A body over 1 MiB is also saved whole (redacted) to `bodyFile`; read it with a script instead of paging.",
+            "Prefer the saved id found via hopper_list_requests. Use an inline request for a one-off when no saved request fits. To change a value for one send, pass `overrides` with the saved `id`; variables used in the request URL cannot be overridden — change the URL in the request instead. May wait up to 20 s for the user's approval in Hopper. If they have not answered by then it returns `approval_pending` with an `approvalId`: the prompt stays open for 5 minutes, nothing is sent meanwhile, and calling again with exactly the same arguments goes through once the user approves (a changed request asks again). Returns status, redacted headers, timing, size, a body cut at 30,000 chars (`bodyTruncated` says so) and a `responseId`. Cheapest when you need one fact: pass `fields: [\"status\"]`, or `fields` with `path` (a JSON pointer such as /data/id) to get just that value. A body over 1 MiB is also saved whole (redacted) to `bodyFile`; read it with a script instead of paging.",
             schema(
                 json!({"id": s("Saved request id"),
                     "request": {"type": "object", "properties": inline, "required": ["method", "url"]},
