@@ -457,7 +457,7 @@ async fn agent_send_outside_local_needs_approval_and_times_out_without_a_ui() {
         )
         .await;
     assert!(is_err);
-    assert_eq!(err["code"], "not_approved");
+    assert_eq!(err["code"], "approval_pending");
     let log = h.svc.agent_activity_list().await.unwrap();
     assert!(log.iter().any(|a| a.tool == "hopper_send_request"));
 }

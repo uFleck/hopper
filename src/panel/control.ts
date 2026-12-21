@@ -10,10 +10,12 @@ export interface PanelModeInfo {
   right: boolean;
   theme?: Settings["theme"];
   notice?: { title: string; detail: string; count: number; serial: number } | null;
+  /** Agent prompts waiting for the user: the newest one and how many. */
+  approval?: { detail: string; count: number } | null;
 }
 
 /** User gestures the page may report. The backend decides what they do; the page can never take focus on its own. */
-export type PanelGesture = "open" | "idle";
+export type PanelGesture = "open" | "idle" | "approval";
 
 export function panelEvent(name: PanelGesture, serial?: number): void {
   if (inTauri()) void tauriInvoke("panel_event", { name, serial: serial ?? null });

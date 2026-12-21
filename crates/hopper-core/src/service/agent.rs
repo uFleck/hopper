@@ -685,7 +685,7 @@ impl AgentApi {
             Err(e) => {
                 let outcome = match e.code.as_str() {
                     "denied" | "confirm_unlisted_host" => Outcome::Denied,
-                    "not_approved" => Outcome::NotApproved,
+                    "not_approved" | "approval_pending" => Outcome::NotApproved,
                     _ => Outcome::Error,
                 };
                 open.log_activity(

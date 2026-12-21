@@ -6,7 +6,7 @@ pub enum Mode {
     Hidden,
     Tab,
     Compact,
-    /// The desktop has focus or is waiting for an approval. Suppress the edge.
+    /// The desktop has focus. Suppress the edge.
     Open,
 }
 
@@ -61,9 +61,11 @@ impl PanelState {
     }
 
     pub fn mode(&self) -> Mode {
-        if self.focused || self.approvals > 0 {
+        if self.focused {
             Mode::Open
-        } else if self.pinned || self.notice {
+        // A waiting approval keeps the always-on-top notice up until it is answered:
+        // the desktop may be minimized, behind other windows or on another screen.
+        } else if self.approvals > 0 || self.pinned || self.notice {
             Mode::Compact
         } else if self.always_show_tab {
             Mode::Tab
@@ -200,13 +202,26 @@ mod tests {
     }
 
     #[test]
-    fn approval_opens_without_focus_and_survives_esc_and_focus_loss() {
+    fn approval_shows_the_notice_without_focus_until_it_is_answered() {
         let mut s = PanelState::default();
         let o = s.step(Event::ApprovalNeeded);
-        assert_eq!((o.mode, o.focus), (Mode::Open, Focus::Unchanged));
-        assert_eq!(s.step(Event::Dismiss).mode, Mode::Open);
-        assert_eq!(s.step(Event::FocusLost).mode, Mode::Open);
+        assert_eq!((o.mode, o.focus), (Mode::Compact, Focus::Unchanged));
+        assert_eq!(s.step(Event::Idle).mode, Mode::Compact);
+        assert_eq!(s.step(Event::Dismiss).mode, Mode::Compact);
         assert_eq!(s.step(Event::ApprovalResolved).mode, Mode::Hidden);
+    }
+
+    #[test]
+    fn a_focused_desktop_answers_the_approval_and_the_notice_returns_when_it_loses_focus() {
+        let mut s = PanelState::default();
+        s.step(Event::ApprovalNeeded);
+        assert_eq!(s.step(Event::Open).mode, Mode::Open);
+        assert_eq!(
+            s.step(Event::Dismiss).mode,
+            Mode::Open,
+            "esc keeps the prompt"
+        );
+        assert_eq!(s.step(Event::FocusLost).mode, Mode::Compact);
     }
 
     #[test]
@@ -237,7 +252,7 @@ mod tests {
                 Event::FocusLost,
             ],
         );
-        assert_eq!(s.step(Event::ApprovalResolved).mode, Mode::Open);
+        assert_eq!(s.step(Event::ApprovalResolved).mode, Mode::Compact);
         assert_eq!(s.step(Event::ApprovalResolved).mode, Mode::Hidden);
         assert_eq!(s.step(Event::Activity).mode, Mode::Compact);
     }

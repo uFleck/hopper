@@ -34,12 +34,23 @@ impl EventSink for TauriSink {
     fn emit(&self, e: Event) {
         let _ = self.app.emit_to(panel::LABEL, e.name(), e.payload());
         match &e {
-            // The panel opens by itself, so no OS toast. Approvals never take focus.
-            Event::ApprovalRequest(_) | Event::WorkspaceDeleteRequest(_) => {
-                panel::dispatch(&self.app, PanelEvent::ApprovalNeeded)
+            // Approvals never take focus. The edge keeps a notice up until the prompt is
+            // answered, and an OS toast reaches a user who is not looking at the screen edge.
+            Event::ApprovalRequest(a) => {
+                let detail = format!(
+                    "{} wants to send {} to {}",
+                    a.client,
+                    a.request_name,
+                    a.stage.as_str()
+                );
+                waiting(&self.app, a.id.clone(), detail);
             }
-            Event::ApprovalResolved { .. } | Event::WorkspaceDeleteResolved { .. } => {
-                panel::dispatch(&self.app, PanelEvent::ApprovalResolved)
+            Event::WorkspaceDeleteRequest(d) => {
+                let detail = format!("{} wants to delete the workspace {}", d.client, d.name);
+                waiting(&self.app, d.id.clone(), detail);
+            }
+            Event::ApprovalResolved { id } | Event::WorkspaceDeleteResolved { id } => {
+                panel::approval_done(&self.app, id.clone())
             }
             Event::ShowRequest { .. } => panel::dispatch(&self.app, PanelEvent::ShowRequest),
             Event::EndpointsAdded(a) if a.kind == hopper_core::service::dto::AddedKind::Request => {
@@ -61,6 +72,19 @@ impl EventSink for TauriSink {
             _ => {}
         }
     }
+}
+
+fn waiting(app: &AppHandle, id: String, detail: String) {
+    if panel::mode(app) != hopper_core::panel::Mode::Open {
+        use tauri_plugin_notification::NotificationExt;
+        let _ = app
+            .notification()
+            .builder()
+            .title("Hopper: approval needed")
+            .body(&detail)
+            .show();
+    }
+    panel::approval_waiting(app, id, detail);
 }
 
 /// Builds the service at startup: user data in the app data dir, the OS credential store, the HTTP engine.

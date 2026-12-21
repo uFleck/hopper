@@ -27,6 +27,14 @@ pub struct Notice {
     serial: u64,
 }
 
+/// What the edge shows while agent prompts wait for the user: the newest one and how many there are.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalNotice {
+    detail: String,
+    count: usize,
+}
+
 /// The expanded edge handle and its resting grip, in logical pixels.
 const TAB: (f64, f64) = (52.0, 64.0);
 #[cfg(windows)]
@@ -51,6 +59,8 @@ pub struct Panel {
     dock: Mutex<Dock>,
     dock_file: Option<PathBuf>,
     notice: Mutex<Option<Notice>>,
+    /// Prompts waiting for the user, oldest first: (approval id, one-line summary).
+    approvals: Mutex<Vec<(String, String)>>,
     serial: std::sync::atomic::AtomicU64,
     /// A fullscreen app is in front on the panel's monitor: the window stays hidden whatever the mode.
     suppressed: AtomicBool,
@@ -67,6 +77,7 @@ impl Panel {
             }),
             dock_file: None,
             notice: Mutex::new(None),
+            approvals: Mutex::new(Vec::new()),
             serial: std::sync::atomic::AtomicU64::new(0),
             suppressed: AtomicBool::new(false),
         }
@@ -132,6 +143,41 @@ pub fn notice(
     });
 }
 
+/// An agent prompt is waiting: keep a notice up on the edge until it is answered.
+pub fn approval_waiting(app: &AppHandle, id: String, detail: String) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(panel) = handle.try_state::<Panel>() else {
+            return;
+        };
+        let mut list = panel.approvals.lock().unwrap();
+        if list.iter().any(|(known, _)| *known == id) {
+            return;
+        }
+        list.push((id, detail));
+        drop(list);
+        dispatch(&handle, Event::ApprovalNeeded);
+    });
+}
+
+/// A prompt was answered, expired or closed.
+pub fn approval_done(app: &AppHandle, id: String) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(panel) = handle.try_state::<Panel>() else {
+            return;
+        };
+        let mut list = panel.approvals.lock().unwrap();
+        let before = list.len();
+        list.retain(|(known, _)| *known != id);
+        let removed = list.len() != before;
+        drop(list);
+        if removed {
+            dispatch(&handle, Event::ApprovalResolved);
+        }
+    });
+}
+
 pub fn dispatch(app: &AppHandle, event: Event) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -142,7 +188,12 @@ pub fn dispatch(app: &AppHandle, event: Event) {
         if outcome.mode != Mode::Compact || event == Event::Idle {
             panel.notice.lock().unwrap().take();
         }
-        if outcome.mode_changed || matches!(event, Event::Activity | Event::Idle) {
+        if outcome.mode_changed
+            || matches!(
+                event,
+                Event::Activity | Event::Idle | Event::ApprovalNeeded | Event::ApprovalResolved
+            )
+        {
             refresh_edge(&handle);
         }
         let Some(desktop) = handle.get_webview_window(LABEL) else {
@@ -378,20 +429,21 @@ pub fn panel_grip(app: AppHandle, expanded: bool) {
 pub struct ModeInfo {
     theme: Theme,
     notice: Option<Notice>,
+    approval: Option<ApprovalNotice>,
     mode: String,
     right: bool,
 }
 
 fn mode_info(window: &WebviewWindow, mode: Mode) -> ModeInfo {
+    let panel = window.app_handle().state::<Panel>();
+    let approvals = panel.approvals.lock().unwrap();
     ModeInfo {
-        theme: *window.app_handle().state::<Panel>().theme.lock().unwrap(),
-        notice: window
-            .app_handle()
-            .state::<Panel>()
-            .notice
-            .lock()
-            .unwrap()
-            .clone(),
+        theme: *panel.theme.lock().unwrap(),
+        notice: panel.notice.lock().unwrap().clone(),
+        approval: approvals.last().map(|(_, detail)| ApprovalNotice {
+            detail: detail.clone(),
+            count: approvals.len(),
+        }),
         mode: format!("{mode:?}").to_lowercase(),
         right: current_dock(window).right,
     }
@@ -560,6 +612,11 @@ pub fn panel_event(app: AppHandle, name: String, serial: Option<u64>) {
 }
 
 fn edge_action(app: AppHandle, name: String, serial: Option<u64>) {
+    if name == "approval" {
+        // The desktop shows the prompt itself; the edge only brings it forward.
+        dispatch(&app, Event::Open);
+        return;
+    }
     let notice = app.state::<Panel>().notice.lock().unwrap().clone();
     // A delayed timeout or click from an older notice must not affect its replacement.
     if serial != notice.as_ref().map(|n| n.serial) {
