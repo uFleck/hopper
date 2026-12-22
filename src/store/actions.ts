@@ -670,11 +670,6 @@ export function initStore(): () => void {
       setState((s) => ({ activity: s.activity.some((a) => a.id === entry.id) ? s.activity : [entry, ...s.activity].slice(0, ACTIVITY_CAP) }));
       void refreshMcp();
     }),
-    listen("agent://endpoints-added", (added) => {
-      if (typeof document !== "undefined" && !document.hasFocus()) return;
-      const requestId = added.requestId;
-      toast(`${added.client} added ${added.label}`, "info", requestId ? { undo: { label: "Open", run: () => void openNotice({ requestId }) } } : {});
-    }),
     listen("agent://approval-request", (a) =>
       setState((s) => ({ approvals: s.approvals.some((x) => x.id === a.id) ? s.approvals : [...s.approvals, a] })),
     ),
