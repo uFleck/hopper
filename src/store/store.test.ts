@@ -241,13 +241,10 @@ describe("events", () => {
     expect(result.hits).toContainEqual(expect.objectContaining({ kind: "saved", name: "Get user" }));
   });
 
-  it("opens a new request from the agent toast", async () => {
+  it("shows no toast when an agent adds a request, so nothing covers the approval that follows", () => {
+    const before = state().toasts.length;
     hopperMock.endpoints({ label: "Create invite", requestId: "01HX0000000000000000000003" });
-    const { toasts } = state();
-    const toast = toasts[toasts.length - 1];
-    expect(toast?.message).toContain("Create invite");
-    toast?.undo?.run();
-    await vi.waitFor(() => expect(state().draft?.doc.name).toBe("Create invite"));
+    expect(state().toasts).toHaveLength(before);
   });
 
   it("tracks agent workspace changes and restores the original draft only in its own library", async () => {

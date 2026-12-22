@@ -2,6 +2,8 @@
 
 .ap-layer { position: absolute; inset: 0; z-index: 50; pointer-events: none; }
 .ap-dialog { position: absolute; left: 12px; right: 12px; bottom: 12px; box-sizing: border-box; max-height: calc(100% - 24px); overflow-y: auto; pointer-events: auto; border-radius: 18px; background: var(--bg-surface); box-shadow: var(--shadow-pop), 0 0 0 1px var(--border-strong); animation: ap-tray-in 0.6s var(--spring); }
+/* The tray owns the bottom edge while it is open: toasts move below the header, off its buttons. */
+.ap-layer ~ .ui-toasts { top: 64px; bottom: auto; }
 .ap-dialog:focus { outline: none; }
 .ap-dialog.shake { animation: ap-shake 0.4s; }
 @keyframes ap-tray-in { from { transform: translateY(130%); } to { transform: none; } }
